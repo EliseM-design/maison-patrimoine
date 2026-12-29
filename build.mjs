@@ -34,7 +34,19 @@ if (/service_role/.test(key)) {
   process.exit(1);
 }
 
-const app = readFileSync(join(root, 'app.html'), 'utf8');
+// Trouve app.html, même s'il a été renommé au téléchargement (ex. « app (1).html »)
+let appFile = join(root, 'app.html');
+if (!existsSync(appFile)) {
+  const candidats = readdirSync(root).filter(f => /^app.*\.html$/i.test(f));
+  if (!candidats.length) {
+    console.error("ERREUR : le fichier app.html est introuvable dans le dépôt GitHub. Envoyez-le (Add file > Upload files).");
+    process.exit(1);
+  }
+  candidats.sort();
+  appFile = join(root, candidats[candidats.length - 1]);
+  console.warn(`Attention : app.html introuvable, utilisation de « ${candidats[candidats.length - 1]} ». Pensez à le renommer en app.html sur GitHub.`);
+}
+const app = readFileSync(appFile, 'utf8');
 const cut = app.indexOf('<div class="app">');
 if (cut < 0) throw new Error('app.html : bloc <div class="app"> introuvable');
 const headPart = app.slice(0, cut);
@@ -43,6 +55,11 @@ const bodyPart = app.slice(cut);
 const out = join(root, 'public');
 mkdirSync(out, { recursive: true });
 
+// Bibliothèque PDF (quittances)
+let pdfScript = '';
+const jspdfFile = join(root, 'node_modules', 'jspdf', 'dist', 'jspdf.umd.min.js');
+if (existsSync(jspdfFile)) { copyFileSync(jspdfFile, join(out, 'jspdf.umd.min.js')); pdfScript = '<script src="/jspdf.umd.min.js" defer></script>'; }
+else console.warn('Attention : jspdf absent (npm install), les quittances passeront par l\'impression.');
 let sbScript = '';
 if (url && key) {
   const umd = join(root, 'node_modules', '@supabase', 'supabase-js', 'dist', 'umd');
@@ -64,6 +81,7 @@ const html = `<!doctype html>
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 ${headPart.trim()}
 ${sbScript}
+${pdfScript}
 </head>
 <body>
 ${bodyPart.trim()}
