@@ -732,6 +732,7 @@ function ensureFiscal(){
     if(l.restant!=null && l.restantRef==null && Number(l.restant)<(Number(l.montant)||0)-0.5){ l.restantRef=l.restant; l.restantDate=(S.maj||'').slice(0,7)||CUR_YM; } delete l.restant;
     if(l.restantRef!=null && Number(l.restantRef)>=(Number(l.montant)||0)-0.5){ l.restantRef=null; l.restantDate=''; }
     if(!l.debits) l.debits={};
+    for(const [ym,v] of Object.entries(l.debits)){ if(typeof v!=='object'||v===null){ l.debits[ym]=null; const m=loanPayment(l,ym); l.debits[ym]={date:typeof v==='string'?v:TODAY, montant:m}; } }
   }
   if(!Array.isArray(S.quittances)) S.quittances=[];
   if(!S.bailleur) S.bailleur={nom:'',adresse:'',ville:''};
@@ -839,8 +840,10 @@ const bienBadge = b => badge(STATUTS_BIEN[b.statut]||STATUTS_BIEN.vacant);
 function loanActive(l, ym){ return l.debut<=ym && ym<=l.fin; }
 // Mensualité d'un mois : montant corrigé pour ce mois > 1re mensualité > dernier changement de mensualité > mensualité de base
 function loanBase(l, ym){ const ch=(l.paliers||[]).filter(p=>p.from<=ym).sort((a,b)=>b.from.localeCompare(a.from))[0]; return ch ? Number(ch.montant) : (Number(l.mensualite)||0); }
-function loanPayment(l, ym){ if(!loanActive(l,ym)) return 0; const o=(l.overrides||{})[ym]; if(o!=null && o!=='') return Number(o); if(ym===l.debut && Number(l.premiereMensualite)>0) return Number(l.premiereMensualite); return loanBase(l,ym); }
+function loanFrozen(l, ym){ const d=(l.debits||{})[ym]; return (d && typeof d==='object' && d.montant!=null) ? Number(d.montant) : null; }
+function loanPayment(l, ym){ if(!loanActive(l,ym)) return 0; const fz=loanFrozen(l,ym); if(fz!=null) return fz; const o=(l.overrides||{})[ym]; if(o!=null && o!=='') return Number(o); if(ym===l.debut && Number(l.premiereMensualite)>0) return Number(l.premiereMensualite); return loanBase(l,ym); }
 function loanMonthForm(l, ym){
+  if(loanFrozen(l,ym)!=null){ toast('Ce prélèvement est validé : annulez la validation pour changer son montant.'); return; }
   const [y,m]=ym.split('-').map(Number); const lab=`${MOIS_L[m-1]} ${y}`; const cur=loanPayment(l,ym); const base=loanBase(l,ym); const hasOv=(l.overrides||{})[ym]!=null;
   openModal(`Prélèvement de ${lab}`, `
     <p class="small muted">${esc(l.nom)} · mensualité habituelle à cette date : ${eur(base)}.</p>
@@ -1275,7 +1278,7 @@ function loanCard(l){
     <div class="loan-trav">
       <div class="card-h" style="margin:0"><h3>Prélèvements</h3>${pending.length>1?`<button class="btn btn-s btn-sm" data-a="loan-ok-all" data-id="${l.id}">${ic('check')}Tout valider (${pending.length})</button>`:''}</div>
       ${(l.paliers||[]).length?`<p class="small muted">Changements de mensualité : ${l.paliers.map(p=>`${eur(p.montant)} depuis ${dFR(p.from)}`).join(' · ')}</p>`:''}
-      <div class="list">${dues.slice().reverse().map(d=>`<div class="li"><span class="ic ${d.ok?'':d.due?'o':''}">${ic(d.ok?'check':d.due?'clock':'cal')}</span><button class="iconbtn" data-a="loan-month" data-id="${l.id}" data-ym="${d.ym}" aria-label="Modifier le montant de ce prélèvement" title="Modifier le montant">${ic('edit')}</button><span class="tx"><b>${MOIS_L[Number(d.ym.slice(5))-1].replace(/^./,c=>c.toUpperCase())} ${d.ym.slice(0,4)} · ${eur(d.montant)}${(l.overrides||{})[d.ym]!=null?' <span class="badge b-warn">montant corrigé</span>':''}</b><span>${d.ok?'Débit validé':d.due?`Prélevé le ${dFR(d.date)} : à vérifier sur le relevé`:`Prévu le ${dFR(d.date)}`}</span></span>${d.ok?`<button class="btn btn-g btn-sm" data-a="loan-ok" data-id="${l.id}" data-ym="${d.ym}" title="Annuler la validation">Débité ✓</button>`:d.due?`<button class="btn btn-p btn-sm" data-a="loan-ok" data-id="${l.id}" data-ym="${d.ym}">Valider le débit</button>`:''}</div>`).join('')||'<p class="small muted">Aucune échéance pour l\'instant.</p>'}</div>
+      <div class="list">${dues.slice().reverse().map(d=>`<div class="li"><span class="ic ${d.ok?'':d.due?'o':''}">${ic(d.ok?'check':d.due?'clock':'cal')}</span>${d.ok?`<span class="iconbtn" title="Montant figé : validé le ${dFR((l.debits[d.ym]||{}).date)}" aria-label="Montant figé">${ic('key')}</span>`:`<button class="iconbtn" data-a="loan-month" data-id="${l.id}" data-ym="${d.ym}" aria-label="Modifier le montant de ce prélèvement" title="Modifier le montant">${ic('edit')}</button>`}<span class="tx"><b>${MOIS_L[Number(d.ym.slice(5))-1].replace(/^./,c=>c.toUpperCase())} ${d.ym.slice(0,4)} · ${eur(d.montant)}${(l.overrides||{})[d.ym]!=null?' <span class="badge b-warn">montant corrigé</span>':''}</b><span>${d.ok?`Débit validé le ${dFR((l.debits[d.ym]||{}).date)} · montant figé`:d.due?`Prélevé le ${dFR(d.date)} : à vérifier sur le relevé`:`Prévu le ${dFR(d.date)}`}</span></span>${d.ok?`<button class="btn btn-g btn-sm" data-a="loan-ok" data-id="${l.id}" data-ym="${d.ym}" title="Annuler la validation">Débité ✓</button>`:d.due?`<button class="btn btn-p btn-sm" data-a="loan-ok" data-id="${l.id}" data-ym="${d.ym}">Valider le débit</button>`:''}</div>`).join('')||'<p class="small muted">Aucune échéance pour l\'instant.</p>'}</div>
     </div>
     ${travaux>0?`<div class="loan-trav">
       <div class="card-h" style="margin:0"><h3>Fonds travaux débloqués</h3><button class="btn btn-s btn-sm" data-a="new-debl" data-id="${l.id}">${ic('plus')}Ajouter un déblocage</button></div>
@@ -1998,7 +2001,7 @@ function pretForm(l){
     </div>
     <div class="rep"><div class="small"><b>Changements de mensualité</b> <span class="muted">: si la banque a modifié la mensualité à partir d'un mois (par exemple depuis novembre).</span></div>
       ${[...(l.paliers||[]), {from:'',montant:''}].map((p,i)=>`<div class="row2"><div class="f"><label for="pal-f-${i}">À partir de</label><input class="in" type="month" id="pal-f-${i}" name="pal-f-${i}" value="${p.from}"></div><div class="f"><label for="pal-m-${i}">Nouvelle mensualité</label><div class="in-euro"><input class="in" id="pal-m-${i}" name="pal-m-${i}" inputmode="decimal" value="${n2(p.montant)}"></div></div></div>`).join('')}
-      <span class="hint">Pour retirer un changement, videz son montant. Pour un seul mois plus élevé, utilisez plutôt le crayon à côté du prélèvement concerné.</span></div>
+      <span class="hint">Pour retirer un changement, videz son montant. Pour un seul mois plus élevé, utilisez plutôt le crayon à côté du prélèvement concerné. Les prélèvements déjà validés gardent leur montant.</span></div>
     <div class="row2"><div class="f"><label for="l-pm">1re mensualité (si différente)</label><div class="in-euro"><input class="in" id="l-pm" name="premiereMensualite" inputmode="decimal" value="${n2(l.premiereMensualite)}"></div><span class="hint">Montant du tout premier prélèvement, s'il ne vaut pas les suivants.</span></div><div class="f"><label for="l-as">Dont assurance / mois</label><div class="in-euro"><input class="in" id="l-as" name="assurance" inputmode="decimal" value="${n2(l.assurance)}"></div><span class="hint">Facultatif : améliore le calcul du restant dû.</span></div></div>
     <div class="row2"><div class="f"><label for="l-t">Taux (%)</label><input class="in" id="l-t" name="taux" inputmode="decimal" value="${n2(l.taux)}"></div><div></div></div>
     <div class="rep"><div class="small"><b>Restant dû connu</b> <span class="muted">(relevé ou tableau d'amortissement de la banque). L'application part de ce montant et le fait baisser toute seule à chaque échéance.</span></div>
@@ -2128,9 +2131,11 @@ document.addEventListener('click', e=>{
     case 'fin-cat-clear': UI.finCat=''; render(); break;
     case 'home-year': UI.homeYear=!UI.homeYear; try{ localStorage.setItem('mp-home-year', UI.homeYear?'1':'0'); }catch(e){} render(); break;
     case 'new-debl': deblForm(S.prets.find(l=>l.id===id)); break;
-    case 'loan-ok': { const l=S.prets.find(l=>l.id===id); if(!l) break; l.debits=l.debits||{}; const ym=a.dataset.ym; if(l.debits[ym]){ delete l.debits[ym]; toast('Validation annulée'); } else { l.debits[ym]=TODAY; toast('Prélèvement validé'); } save(); render(); break; }
+    case 'loan-ok': { const l=S.prets.find(l=>l.id===id); if(!l) break; l.debits=l.debits||{}; const ym=a.dataset.ym; const [yy,mm]=ym.split('-').map(Number); const lab=`${MOIS_L[mm-1]} ${yy}`;
+      if(l.debits[ym]){ const fz=loanFrozen(l,ym); openModal('Annuler la validation', `<p>Le prélèvement de ${lab} (${eur(fz)}) est validé et son montant est figé. Annuler la validation le rend de nouveau modifiable et recalculé selon la mensualité en vigueur.</p>`, {submit:'Annuler la validation', cancelLabel:'Garder validé', onSubmit:()=>{ delete l.debits[ym]; save(); toast('Validation annulée'); return true; }}); break; }
+      l.debits[ym]={date:TODAY, montant:loanPayment(l,ym)}; save(); render(); toast(`Prélèvement de ${lab} validé : ${eur(l.debits[ym].montant)}`); break; }
     case 'loan-month': { const l=S.prets.find(l=>l.id===id); if(l) loanMonthForm(l, a.dataset.ym); break; }
-    case 'loan-ok-all': { const l=S.prets.find(l=>l.id===id); if(!l) break; l.debits=l.debits||{}; let n=0; loanDueList(l,24,0).forEach(d=>{ if(d.due&&!d.ok){ l.debits[d.ym]=TODAY; n++; } }); save(); render(); toast(`${n} prélèvement${n>1?'s':''} validé${n>1?'s':''}`); break; }
+    case 'loan-ok-all': { const l=S.prets.find(l=>l.id===id); if(!l) break; l.debits=l.debits||{}; let n=0; loanDueList(l,24,0).forEach(d=>{ if(d.due&&!d.ok){ l.debits[d.ym]={date:TODAY, montant:loanPayment(l,d.ym)}; n++; } }); save(); render(); toast(`${n} prélèvement${n>1?'s':''} validé${n>1?'s':''}`); break; }
     case 'edit-debl': { const l=S.prets.find(l=>l.id===id); const d=l&&(l.deblocages||[]).find(x=>x.id===a.dataset.d); if(d) deblForm(l,d); break; }
     case 'new-pret': pretForm(); break;
     case 'edit-pret': pretForm(S.prets.find(l=>l.id===id)); break;
