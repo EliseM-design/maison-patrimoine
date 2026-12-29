@@ -729,7 +729,8 @@ function ensureFiscal(){
   for(const l of (S.prets||[])){
     if(!Array.isArray(l.deblocages)){ l.deblocages = (l.utilise>0) ? [{id:uid('db'), date:(l.debut||CUR_YM)+'-01', montant:l.utilise, bienId:'', note:"Montant déjà utilisé (repris de l'ancienne saisie)"}] : []; }
     delete l.utilise; if(!Array.isArray(l.biens)) l.biens=[]; if(!l.enveloppes) l.enveloppes={};
-    if(l.restant!=null && l.restantRef==null){ l.restantRef=l.restant; l.restantDate=(S.maj||'').slice(0,7)||CUR_YM; } delete l.restant;
+    if(l.restant!=null && l.restantRef==null && Number(l.restant)<(Number(l.montant)||0)-0.5){ l.restantRef=l.restant; l.restantDate=(S.maj||'').slice(0,7)||CUR_YM; } delete l.restant;
+    if(l.restantRef!=null && Number(l.restantRef)>=(Number(l.montant)||0)-0.5){ l.restantRef=null; l.restantDate=''; }
     if(!l.debits) l.debits={};
   }
   if(!Array.isArray(S.quittances)) S.quittances=[];
@@ -836,15 +837,36 @@ const statusLbl = (o) => o.statut==='paye' ? (o.type==='revenu'?['Reçu','b-ok',
 const badge = ([t,c,i]) => `<span class="badge ${c}">${ic(i)}${esc(t)}</span>`;
 const bienBadge = b => badge(STATUTS_BIEN[b.statut]||STATUTS_BIEN.vacant);
 function loanActive(l, ym){ return l.debut<=ym && ym<=l.fin; }
-function loanPayment(l, ym){ if(!loanActive(l,ym)) return 0; if(ym===l.debut && Number(l.premiereMensualite)>0) return Number(l.premiereMensualite); return Number(l.mensualite)||0; }
+// Mensualité d'un mois : montant corrigé pour ce mois > 1re mensualité > dernier changement de mensualité > mensualité de base
+function loanBase(l, ym){ const ch=(l.paliers||[]).filter(p=>p.from<=ym).sort((a,b)=>b.from.localeCompare(a.from))[0]; return ch ? Number(ch.montant) : (Number(l.mensualite)||0); }
+function loanPayment(l, ym){ if(!loanActive(l,ym)) return 0; const o=(l.overrides||{})[ym]; if(o!=null && o!=='') return Number(o); if(ym===l.debut && Number(l.premiereMensualite)>0) return Number(l.premiereMensualite); return loanBase(l,ym); }
+function loanMonthForm(l, ym){
+  const [y,m]=ym.split('-').map(Number); const lab=`${MOIS_L[m-1]} ${y}`; const cur=loanPayment(l,ym); const base=loanBase(l,ym); const hasOv=(l.overrides||{})[ym]!=null;
+  openModal(`Prélèvement de ${lab}`, `
+    <p class="small muted">${esc(l.nom)} · mensualité habituelle à cette date : ${eur(base)}.</p>
+    <div class="f"><label for="lm-m">Montant prélevé en ${lab}</label><div class="in-euro"><input class="in" id="lm-m" name="montant" inputmode="decimal" value="${String(cur).replace('.',',')}"></div></div>
+    <div class="f"><span class="lab">Ce montant s'applique</span><div class="seg"><label><input type="radio" name="portee" value="mois" checked>À ce mois seulement</label><label><input type="radio" name="portee" value="suite">À partir de ce mois</label></div>
+    <span class="hint">« À partir de ce mois » change la mensualité pour ${lab} et tous les mois suivants (nouvelle mensualité de la banque). « À ce mois seulement » corrige un prélèvement exceptionnel.</span></div>`, {
+    submit:'Enregistrer',
+    extra: hasOv ? {label:'Revenir au montant habituel', fn:()=>{ delete l.overrides[ym]; save(); toast(`${lab} : montant habituel rétabli`); }} : null,
+    onSubmit: f=>{ const v=numv(f,'montant'); if(!(v>0)) return mErr('Indiquez le montant prélevé.');
+      const portee=f.querySelector('input[name=portee]:checked').value;
+      l.overrides=l.overrides||{}; l.paliers=l.paliers||[];
+      if(portee==='suite'){ l.paliers=l.paliers.filter(p=>p.from!==ym); l.paliers.push({from:ym, montant:Math.round(v*100)/100}); l.paliers.sort((a,b)=>a.from.localeCompare(b.from));
+        Object.keys(l.overrides).forEach(k=>{ if(k>=ym) delete l.overrides[k]; }); toast(`Nouvelle mensualité de ${eur(v)} à partir de ${lab}`); }
+      else { l.overrides[ym]=Math.round(v*100)/100; toast(`Prélèvement de ${lab} : ${eur(v)}`); }
+      save(); return true; }
+  });
+}
 function credits(ym){ return sum(S.prets, l=>loanPayment(l,ym)); }
 function loanDueDate(l, ym){ const [y,m]=ym.split('-').map(Number); const last=new Date(y,m,0).getDate(); return `${ym}-${pad(Math.min(l.jour||5,last))}`; }
 function loanLastDueYM(l){ let ym = Number(TODAY.slice(8))>=(l.jour||5) ? CUR_YM : ymAdd(CUR_YM,-1); if(ym>l.fin) ym=l.fin; return ym; }
 // Restant dû calculé : part du dernier montant connu (relevé de la banque) et retire le capital de chaque échéance passée
+function loanHasRef(l){ return !!(l.restantDate && l.restantRef!=null && l.restantRef!=='' && Number(l.restantRef) < (Number(l.montant)||0)-0.5); }
 function loanRestant(l){
   const r=(Number(l.taux)||0)/1200, ass=Number(l.assurance)||0;
   let bal, from;
-  if(l.restantDate && l.restantRef!=null && l.restantRef!==''){ bal=Number(l.restantRef); from=ymAdd(l.restantDate,1); }
+  if(loanHasRef(l)){ bal=Number(l.restantRef); from=ymAdd(l.restantDate,1); }
   else { bal=Number(l.montant)||0; from=l.debut; }
   const last=loanLastDueYM(l);
   for(let ym=from; ym<=last && bal>0.5; ym=ymAdd(ym,1)){ const pay=loanPayment(l,ym)-ass; bal=Math.max(0, bal*(1+r)-pay); }
@@ -1246,13 +1268,14 @@ function loanCard(l){
   const ids=loanBienIds(l);
   const ds=(l.deblocages||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));
   return `<section class="card" id="pret-${l.id}"><div class="card-h"><div style="display:flex;gap:12px;align-items:center;min-width:0"><span class="ic" style="width:40px;height:40px;border-radius:10px;background:var(--sauge-pale);display:grid;place-items:center;color:var(--sapin);flex:none">${ic(l.type==='travaux'?'tools':l.type==='global'?'homes':'home')}</span><div style="min-width:0"><h2>${esc(l.nom)}</h2><p class="small muted">${LOAN_TYPES[l.type]||'Prêt'}${l.banque?' · '+esc(l.banque):''}${ids.length?' · '+ids.map(bienNom).map(esc).join(', '):''}</p></div></div>${loanActive(l,CUR_YM)?badge(['En cours','b-ok','dot']):badge(['Terminé','b-res','check'])}</div>
-    <div class="stat3"><div><span>Montant total</span><b>${eur(l.montant)}</b></div><div><span>Mensualité</span><b>${eur(l.mensualite)}</b></div><div><span>Restant dû (calculé)</span><b>${eur(restant)}</b></div><div><span>Taux</span><b>${String(l.taux).replace('.',',')} %</b></div></div>
+    <div class="stat3"><div><span>Montant total</span><b>${eur(l.montant)}</b></div><div><span>Mensualité actuelle</span><b>${eur(loanBase(l,CUR_YM))}</b></div><div><span>Restant dû (calculé)</span><b>${eur(restant)}</b></div><div><span>Taux</span><b>${String(l.taux).replace('.',',')} %</b></div></div>
     ${l.type==='global'?`<div style="margin-top:16px"><div class="small" style="font-weight:700;margin-bottom:6px">Répartition du prêt</div><div class="stack" role="img" aria-label="Immobilier ${eur(immo)}, travaux ${eur(travaux)}"><i style="width:${l.montant?immo/l.montant*100:0}%;background:var(--profond)"></i><i style="width:${l.montant?travaux/l.montant*100:0}%;background:var(--ocre)"></i></div><div class="legend" style="margin-top:6px"><span><i style="background:var(--profond)"></i>Immobilier ${eur(immo)}</span><span><i style="background:var(--ocre)"></i>Travaux ${eur(travaux)}</span></div></div>`:''}
     <div style="margin-top:16px"><div class="small" style="font-weight:700;margin-bottom:6px">Remboursement</div><div class="prog">${progress(pct)}<span class="num">${Math.round(pct)} %</span></div><p class="small muted" style="margin-top:6px">${eur(l.montant-restant)} remboursés sur ${eur(l.montant)} · de ${dFR(l.debut)} à ${dFR(l.fin)}</p>
-      <p class="small muted" style="margin-top:2px">Calculé ${l.restantDate?`à partir du restant dû de ${eur(l.restantRef)} en ${dFR(l.restantDate)}`:'depuis le début du prêt'}, puis échéance par échéance. ${Number(l.premiereMensualite)>0?`1re mensualité : ${eur(l.premiereMensualite)}.`:''}</p></div>
+      <p class="small muted" style="margin-top:2px">Calculé ${loanHasRef(l)?`à partir du restant dû de ${eur(l.restantRef)} en ${dFR(l.restantDate)}`:`depuis le début du prêt (${dFR(l.debut)})`}, puis échéance par échéance. ${Number(l.premiereMensualite)>0?`1re mensualité : ${eur(l.premiereMensualite)}.`:''}</p></div>
     <div class="loan-trav">
       <div class="card-h" style="margin:0"><h3>Prélèvements</h3>${pending.length>1?`<button class="btn btn-s btn-sm" data-a="loan-ok-all" data-id="${l.id}">${ic('check')}Tout valider (${pending.length})</button>`:''}</div>
-      <div class="list">${dues.slice().reverse().map(d=>`<div class="li"><span class="ic ${d.ok?'':d.due?'o':''}">${ic(d.ok?'check':d.due?'clock':'cal')}</span><span class="tx"><b>${MOIS_L[Number(d.ym.slice(5))-1].replace(/^./,c=>c.toUpperCase())} ${d.ym.slice(0,4)} · ${eur(d.montant)}</b><span>${d.ok?'Débit validé':d.due?`Prélevé le ${dFR(d.date)} : à vérifier sur le relevé`:`Prévu le ${dFR(d.date)}`}</span></span>${d.ok?`<button class="btn btn-g btn-sm" data-a="loan-ok" data-id="${l.id}" data-ym="${d.ym}" title="Annuler la validation">Débité ✓</button>`:d.due?`<button class="btn btn-p btn-sm" data-a="loan-ok" data-id="${l.id}" data-ym="${d.ym}">Valider le débit</button>`:''}</div>`).join('')||'<p class="small muted">Aucune échéance pour l\'instant.</p>'}</div>
+      ${(l.paliers||[]).length?`<p class="small muted">Changements de mensualité : ${l.paliers.map(p=>`${eur(p.montant)} depuis ${dFR(p.from)}`).join(' · ')}</p>`:''}
+      <div class="list">${dues.slice().reverse().map(d=>`<div class="li"><span class="ic ${d.ok?'':d.due?'o':''}">${ic(d.ok?'check':d.due?'clock':'cal')}</span><button class="iconbtn" data-a="loan-month" data-id="${l.id}" data-ym="${d.ym}" aria-label="Modifier le montant de ce prélèvement" title="Modifier le montant">${ic('edit')}</button><span class="tx"><b>${MOIS_L[Number(d.ym.slice(5))-1].replace(/^./,c=>c.toUpperCase())} ${d.ym.slice(0,4)} · ${eur(d.montant)}${(l.overrides||{})[d.ym]!=null?' <span class="badge b-warn">montant corrigé</span>':''}</b><span>${d.ok?'Débit validé':d.due?`Prélevé le ${dFR(d.date)} : à vérifier sur le relevé`:`Prévu le ${dFR(d.date)}`}</span></span>${d.ok?`<button class="btn btn-g btn-sm" data-a="loan-ok" data-id="${l.id}" data-ym="${d.ym}" title="Annuler la validation">Débité ✓</button>`:d.due?`<button class="btn btn-p btn-sm" data-a="loan-ok" data-id="${l.id}" data-ym="${d.ym}">Valider le débit</button>`:''}</div>`).join('')||'<p class="small muted">Aucune échéance pour l\'instant.</p>'}</div>
     </div>
     ${travaux>0?`<div class="loan-trav">
       <div class="card-h" style="margin:0"><h3>Fonds travaux débloqués</h3><button class="btn btn-s btn-sm" data-a="new-debl" data-id="${l.id}">${ic('plus')}Ajouter un déblocage</button></div>
@@ -1261,7 +1284,7 @@ function loanCard(l){
       ${loanTravRows(l)?`<div class="lt">${loanTravRows(l)}</div>`:`<p class="small muted">Indiquez dans « Mettre à jour » les logements concernés et le montant des travaux prévu pour chacun, puis ajoutez les déblocages au fur et à mesure.</p>`}
       ${ds.length?`<details class="debl"><summary>Voir les ${ds.length} déblocage${ds.length>1?'s':''}</summary><div class="list">${ds.map(d=>`<div class="li" data-a="edit-debl" data-id="${l.id}" data-d="${d.id}" style="cursor:pointer"><span class="ic o">${ic('out')}</span><span class="tx"><b>${eur(d.montant)} · ${d.bienId?esc(bienNom(d.bienId)):'Non affecté'}</b><span>${dFR(d.date)}${d.note?' · '+esc(d.note):''}${(d.docs||[]).length?` · ${d.docs.length} justificatif${d.docs.length>1?'s':''}`:''}</span></span><span class="iconbtn" aria-hidden="true">${ic('edit')}</span></div>`).join('')}</div></details>`:''}
     </div>`:''}
-    <div class="filters" style="margin-top:14px;justify-content:space-between"><span class="small">Prochaine échéance : <b>${dFR(nx)}</b> · ${eur(l.mensualite)}</span><button class="btn btn-s btn-sm" data-a="edit-pret" data-id="${l.id}">${ic('edit')}Mettre à jour</button></div></section>`;
+    <div class="filters" style="margin-top:14px;justify-content:space-between"><span class="small">Prochaine échéance : <b>${dFR(nx)}</b> · ${eur(loanPayment(l,nx.slice(0,7)))}</span><button class="btn btn-s btn-sm" data-a="edit-pret" data-id="${l.id}">${ic('edit')}Mettre à jour</button></div></section>`;
 }
 function loanBienCard(id){
   const loans=S.prets.filter(l=>loanBienIds(l).includes(id));
@@ -1968,11 +1991,14 @@ function pretForm(l){
   openModal(isNew?'Ajouter un prêt':'Mettre à jour le prêt', `
     <div class="row2"><div class="f"><label for="l-n">Nom</label><input class="in" id="l-n" name="nom" value="${esc(l.nom)}" placeholder="Ex. : Prêt global F1 + F3" required></div><div class="f"><label for="l-b">Banque</label><input class="in" id="l-b" name="banque" value="${esc(l.banque)}"></div></div>
     <div class="f"><span class="lab">Type de prêt</span><div class="seg">${Object.entries({immobilier:'Immobilier',travaux:'Travaux',global:'Global (immo + travaux)'}).map(([k,v])=>`<label><input type="radio" name="ltype" value="${k}" ${l.type===k?'checked':''}>${v}</label>`).join('')}</div></div>
-    <div class="row2"><div class="f"><label for="l-m">Montant total emprunté</label><div class="in-euro"><input class="in" id="l-m" name="montant" inputmode="decimal" value="${n2(l.montant)}"></div></div><div class="f"><label for="l-me">Mensualité</label><div class="in-euro"><input class="in" id="l-me" name="mensualite" inputmode="decimal" value="${n2(l.mensualite)}"></div></div></div>
+    <div class="row2"><div class="f"><label for="l-m">Montant total emprunté</label><div class="in-euro"><input class="in" id="l-m" name="montant" inputmode="decimal" value="${n2(l.montant)}"></div></div><div class="f"><label for="l-me">Mensualité de départ</label><div class="in-euro"><input class="in" id="l-me" name="mensualite" inputmode="decimal" value="${n2(l.mensualite)}"></div></div></div>
     <div id="l-glob" class="rep" ${l.type!=='global'?'hidden':''}>
       <div class="row2"><div class="f"><label for="l-pi">Part immobilier (achat)</label><div class="in-euro"><input class="in" id="l-pi" name="partImmo" inputmode="decimal" value="${n2(l.partImmo)}"></div></div>
       <div class="f"><span class="lab">Part travaux</span><div class="in" style="display:flex;align-items:center;font-weight:800;background:var(--soft)" id="l-pt">—</div><span class="hint">Calculée : montant total − part immobilier.</span></div></div>
     </div>
+    <div class="rep"><div class="small"><b>Changements de mensualité</b> <span class="muted">: si la banque a modifié la mensualité à partir d'un mois (par exemple depuis novembre).</span></div>
+      ${[...(l.paliers||[]), {from:'',montant:''}].map((p,i)=>`<div class="row2"><div class="f"><label for="pal-f-${i}">À partir de</label><input class="in" type="month" id="pal-f-${i}" name="pal-f-${i}" value="${p.from}"></div><div class="f"><label for="pal-m-${i}">Nouvelle mensualité</label><div class="in-euro"><input class="in" id="pal-m-${i}" name="pal-m-${i}" inputmode="decimal" value="${n2(p.montant)}"></div></div></div>`).join('')}
+      <span class="hint">Pour retirer un changement, videz son montant. Pour un seul mois plus élevé, utilisez plutôt le crayon à côté du prélèvement concerné.</span></div>
     <div class="row2"><div class="f"><label for="l-pm">1re mensualité (si différente)</label><div class="in-euro"><input class="in" id="l-pm" name="premiereMensualite" inputmode="decimal" value="${n2(l.premiereMensualite)}"></div><span class="hint">Montant du tout premier prélèvement, s'il ne vaut pas les suivants.</span></div><div class="f"><label for="l-as">Dont assurance / mois</label><div class="in-euro"><input class="in" id="l-as" name="assurance" inputmode="decimal" value="${n2(l.assurance)}"></div><span class="hint">Facultatif : améliore le calcul du restant dû.</span></div></div>
     <div class="row2"><div class="f"><label for="l-t">Taux (%)</label><input class="in" id="l-t" name="taux" inputmode="decimal" value="${n2(l.taux)}"></div><div></div></div>
     <div class="rep"><div class="small"><b>Restant dû connu</b> <span class="muted">(relevé ou tableau d'amortissement de la banque). L'application part de ce montant et le fait baisser toute seule à chaque échéance.</span></div>
@@ -2001,6 +2027,8 @@ function pretForm(l){
       if(type!=='immobilier' && envTot>travaux+0.5) return mErr(`Les travaux prévus par logement (${eur(envTot)}) dépassent la part travaux du prêt (${eur(travaux)}).`);
       const deb=loanDebl(l).tot; if(type!=='immobilier' && deb>travaux+0.5) return mErr(`${eur(deb)} ont déjà été débloqués : la part travaux ne peut pas être inférieure.`);
       const rec=l.id?l:{id:uid('l'),deblocages:[]};
+      const paliers=[]; for(let i=0;i<50;i++){ if(!f.elements['pal-f-'+i]) break; const fr=val(f,'pal-f-'+i), mv=numv(f,'pal-m-'+i); if(fr&&mv>0) paliers.push({from:fr,montant:Math.round(mv*100)/100}); else if(!fr&&mv>0) return mErr('Indiquez le mois de début du changement de mensualité.'); }
+      paliers.sort((a,b)=>a.from.localeCompare(b.from)); rec.paliers=paliers.filter((p,i,arr)=>!arr.slice(i+1).some(q=>q.from===p.from));
       Object.assign(rec,{nom:val(f,'nom'),banque:val(f,'banque'),type,montant:m,partImmo:type==='global'?pi:null,mensualite:me,premiereMensualite:pm>0?pm:null,assurance:as>0?as:null,restantRef:isNaN(r)?null:r,restantDate:isNaN(r)?'':rd,taux:numv(f,'taux')||0,debut:val(f,'debut'),fin:val(f,'fin'),jour:Number(val(f,'jour'))||5,biens,enveloppes:envs});
       delete rec.utilise; delete rec.partTravaux; delete rec.restant; if(!rec.debits) rec.debits={};
       if(!l.id) S.prets.push(rec); save(); toast('Prêt enregistré'); return true; },
@@ -2101,6 +2129,7 @@ document.addEventListener('click', e=>{
     case 'home-year': UI.homeYear=!UI.homeYear; try{ localStorage.setItem('mp-home-year', UI.homeYear?'1':'0'); }catch(e){} render(); break;
     case 'new-debl': deblForm(S.prets.find(l=>l.id===id)); break;
     case 'loan-ok': { const l=S.prets.find(l=>l.id===id); if(!l) break; l.debits=l.debits||{}; const ym=a.dataset.ym; if(l.debits[ym]){ delete l.debits[ym]; toast('Validation annulée'); } else { l.debits[ym]=TODAY; toast('Prélèvement validé'); } save(); render(); break; }
+    case 'loan-month': { const l=S.prets.find(l=>l.id===id); if(l) loanMonthForm(l, a.dataset.ym); break; }
     case 'loan-ok-all': { const l=S.prets.find(l=>l.id===id); if(!l) break; l.debits=l.debits||{}; let n=0; loanDueList(l,24,0).forEach(d=>{ if(d.due&&!d.ok){ l.debits[d.ym]=TODAY; n++; } }); save(); render(); toast(`${n} prélèvement${n>1?'s':''} validé${n>1?'s':''}`); break; }
     case 'edit-debl': { const l=S.prets.find(l=>l.id===id); const d=l&&(l.deblocages||[]).find(x=>x.id===a.dataset.d); if(d) deblForm(l,d); break; }
     case 'new-pret': pretForm(); break;
