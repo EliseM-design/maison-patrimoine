@@ -285,7 +285,29 @@ textarea.in{padding:10px 12px;min-height:80px;resize:vertical}
 .lt-sub{grid-column:2 / 4;font-size:.76rem;color:var(--muted)}
 .debl summary{cursor:pointer;font-weight:700;color:var(--profond);font-size:.86rem;padding:4px 0}
 @media (max-width:520px){ .lt-row{grid-template-columns:1fr auto} .lt-row .bar{grid-column:1 / 3;grid-row:2} .lt-sub{grid-column:1 / 3} .kpi-go{top:10px;right:10px} }
+body.modal-open .toast{bottom:auto;top:calc(14px + env(safe-area-inset-top,0px))}
+/* Vue annuelle */
+.year-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:-8px}
+.toggle{gap:10px}
+.toggle .sw{width:34px;height:20px;border-radius:99px;background:var(--sable);position:relative;flex:none;transition:background .15s}
+.toggle .sw i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:left .15s}
+.toggle.on .sw{background:var(--profond)}
+.toggle.on .sw i{left:16px}
+.toggle.on{border-color:var(--profond)}
+/* Apports, modèles */
+.apm{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;margin-top:14px;align-items:end}
+.apm-c{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.apm-v{font-size:.68rem;font-weight:700;color:var(--profond);white-space:nowrap}
+.apm-b{width:100%;height:70px;background:var(--soft);border-radius:6px;display:flex;align-items:flex-end;overflow:hidden}
+.apm-b i{display:block;width:100%;background:var(--profond);border-radius:6px 6px 0 0}
+.apm-m{font-size:.7rem;color:var(--muted)}
+.apm-c.cur .apm-m{color:var(--sapin);font-weight:800}
+@media (max-width:520px){ .apm{grid-template-columns:repeat(6,minmax(0,1fr));row-gap:12px} }
+.chip-btn{border:1px dashed var(--sauge);border-radius:999px;padding:6px 12px;font-size:.84rem;font-weight:600;cursor:pointer;background:var(--surface);color:var(--sapin)}
+.chip-btn.on{background:var(--sauge-pale);border-style:solid}
 /* Quittances */
+.qsel-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:var(--sauge-pale);border-radius:10px;padding:10px 14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
 .modal.wide{width:min(860px,100%)}
 .q-row{display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:center;font-size:.88rem}
 .q-row label{font-weight:600}
@@ -500,8 +522,23 @@ const logo = `<svg viewBox="0 0 48 48" fill="none" stroke="#F4F1EA" stroke-width
 
 /* ---------- Constantes ---------- */
 const CATS_DEP = ['Travaux','Énergie','Assurances','Taxes','Entretien','Charges','Frais bancaires','Autres'];
-const CATS_REV = ['Loyer','Charges récupérées','Autres revenus'];
-const DOC_CATS = ['Contrat','Quittance','Juridique','Taxes','Énergie','Travaux','Diagnostic','Assurance','Autre'];
+const CATS_REV = ['Loyer','Apport personnel','Charges récupérées','Autres revenus'];
+const APPORT = 'Apport personnel';
+const isApport = o => o.type==='revenu' && o.categorie===APPORT;
+const RECUR_PRESETS = [
+  {lib:'Assurance PNO', cat:'Assurances', freq:'an', m:/pno|non occupant/i},
+  {lib:'Assurance habitation', cat:'Assurances', freq:'an'},
+  {lib:'Taxe foncière', cat:'Taxes', freq:'an', m:/fonci/i},
+  {lib:'Électricité', cat:'Énergie', freq:'mois', m:/[ée]lectricit|edf/i},
+  {lib:'Eau', cat:'Énergie', freq:'trim'},
+  {lib:'Charges de copropriété', cat:'Charges', freq:'trim'},
+  {lib:'Entretien chaudière', cat:'Entretien', freq:'an', m:/chaudi/i},
+  {lib:'Internet / box', cat:'Charges', freq:'mois'},
+  {lib:'Frais bancaires', cat:'Frais bancaires', freq:'mois'},
+];
+const FREQS = {non:'Une seule fois', mois:'Tous les mois', trim:'Tous les trimestres', an:'Tous les ans'};
+const FREQ_STEP = {mois:1, trim:3, an:12};
+const DOC_CATS = ['Contrat','Quittance','Prêt','Juridique','Taxes','Énergie','Travaux','Diagnostic','Assurance','Autre'];
 const CAT_COL = {'Travaux':'#183C32','Taxes':'#C28A45','Assurances':'#789486','Énergie':'#D9B486','Entretien':'#8C6A4A','Charges':'#A9B8AF','Frais bancaires':'#5E6A65','Autres':'#D8CCB8'};
 const STATUTS_BIEN = {residence:['Résidence','b-res','home'], loue:['Loué','b-ok','key'], vacant:['Vacant','b-warn','alert'], projet:['En projet','b-info','idea']};
 const TYPES_BIEN = {maison:'Maison', plainpied:'Maison plain-pied', studio:'Studio / appartement', local:'Local commercial'};
@@ -624,7 +661,7 @@ const CFG = window.MP_CONFIG || null;
 const SB = (CFG && CFG.supabaseUrl && CFG.supabaseKey && window.supabase) ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey) : null;
 let SBUSER = null, sbVersion = 0; const signed = {};
 let S = null;
-const UI = { bienTab:'apercu', finYear:null, finMonth:'all', finBien:'all', finTab:'global', travFilter:'all', docBien:'all', docQ:'', showDone:false, fiscYear:null, finCat:'' };
+const UI = { bienTab:'apercu', finYear:null, finMonth:'all', finBien:'all', finTab:'global', travFilter:'all', docBien:'all', docQ:'', docCat:'', qsel:new Set(), homeYear:(()=>{ try{ return localStorage.getItem('mp-home-year')==='1'; }catch(e){ return false; } })(), showDone:false, fiscYear:null, finCat:'' };
 const caps = { artifact:null, assets:null, ready:null, readOnly:false };
 let saveTimer=null, saveState='idle';
 
@@ -692,6 +729,8 @@ function ensureFiscal(){
   for(const l of (S.prets||[])){
     if(!Array.isArray(l.deblocages)){ l.deblocages = (l.utilise>0) ? [{id:uid('db'), date:(l.debut||CUR_YM)+'-01', montant:l.utilise, bienId:'', note:"Montant déjà utilisé (repris de l'ancienne saisie)"}] : []; }
     delete l.utilise; if(!Array.isArray(l.biens)) l.biens=[]; if(!l.enveloppes) l.enveloppes={};
+    if(l.restant!=null && l.restantRef==null){ l.restantRef=l.restant; l.restantDate=(S.maj||'').slice(0,7)||CUR_YM; } delete l.restant;
+    if(!l.debits) l.debits={};
   }
   if(!Array.isArray(S.quittances)) S.quittances=[];
   if(!S.bailleur) S.bailleur={nom:'',adresse:'',ville:''};
@@ -797,14 +836,33 @@ const statusLbl = (o) => o.statut==='paye' ? (o.type==='revenu'?['Reçu','b-ok',
 const badge = ([t,c,i]) => `<span class="badge ${c}">${ic(i)}${esc(t)}</span>`;
 const bienBadge = b => badge(STATUTS_BIEN[b.statut]||STATUTS_BIEN.vacant);
 function loanActive(l, ym){ return l.debut<=ym && ym<=l.fin; }
-function credits(ym){ return sum(S.prets.filter(l=>loanActive(l,ym)), l=>l.mensualite); }
+function loanPayment(l, ym){ if(!loanActive(l,ym)) return 0; if(ym===l.debut && Number(l.premiereMensualite)>0) return Number(l.premiereMensualite); return Number(l.mensualite)||0; }
+function credits(ym){ return sum(S.prets, l=>loanPayment(l,ym)); }
+function loanDueDate(l, ym){ const [y,m]=ym.split('-').map(Number); const last=new Date(y,m,0).getDate(); return `${ym}-${pad(Math.min(l.jour||5,last))}`; }
+function loanLastDueYM(l){ let ym = Number(TODAY.slice(8))>=(l.jour||5) ? CUR_YM : ymAdd(CUR_YM,-1); if(ym>l.fin) ym=l.fin; return ym; }
+// Restant dû calculé : part du dernier montant connu (relevé de la banque) et retire le capital de chaque échéance passée
+function loanRestant(l){
+  const r=(Number(l.taux)||0)/1200, ass=Number(l.assurance)||0;
+  let bal, from;
+  if(l.restantDate && l.restantRef!=null && l.restantRef!==''){ bal=Number(l.restantRef); from=ymAdd(l.restantDate,1); }
+  else { bal=Number(l.montant)||0; from=l.debut; }
+  const last=loanLastDueYM(l);
+  for(let ym=from; ym<=last && bal>0.5; ym=ymAdd(ym,1)){ const pay=loanPayment(l,ym)-ass; bal=Math.max(0, bal*(1+r)-pay); }
+  return Math.round(bal);
+}
+function loanDueList(l, back=3, fwd=1){
+  const out=[]; const last=loanLastDueYM(l);
+  for(let ym=ymAdd(last,-back+1); ym<=ymAdd(last,fwd); ym=ymAdd(ym,1)){ if(!loanActive(l,ym)) continue; out.push({ym, date:loanDueDate(l,ym), montant:loanPayment(l,ym), due:ym<=last, ok:!!(l.debits||{})[ym]}); }
+  return out;
+}
 function opsIn(filter){ return S.operations.filter(filter); }
 function monthTotals(ym, bienId='all'){
   const inM = o => o.date.slice(0,7)===ym && o.statut!=='prevu';
-  const rev = sum(opsIn(o=>o.type==='revenu'&&inM(o)), o=>partFor(o,bienId));
+  const rev = sum(opsIn(o=>o.type==='revenu'&&!isApport(o)&&inM(o)), o=>partFor(o,bienId));
+  const apport = sum(opsIn(o=>isApport(o)&&inM(o)), o=>partFor(o,bienId));
   const dep = sum(opsIn(o=>o.type==='depense'&&inM(o)), o=>partFor(o,bienId));
   const cred = bienId==='all' ? credits(ym) : 0;
-  return {rev, dep, cred, net:rev-dep-cred};
+  return {rev, apport, dep, cred, net:rev-dep-cred};
 }
 function periodOps(year, month, bienId){
   return S.operations.filter(o=>o.date.slice(0,4)===String(year) && (month==='all'||o.date.slice(5,7)===month) && (bienId==='all'||parts(o).some(p=>p.id===bienId)));
@@ -829,11 +887,12 @@ function bienYear(id, year){
 function todoItems(){
   // Paiements, loyers attendus et tâches, triés par urgence
   const items=[];
-  for(const o of S.operations.filter(o=>o.statut==='a_payer')){
+  for(const o of S.operations.filter(o=>o.statut==='a_payer' || (o.statut==='prevu'&&o.serieId&&o.type==='depense'&&days(o.date)<=7))){
     if(o.type==='revenu' && days(o.date)>3) continue;
     items.push({kind:'op', id:o.id, date:o.date, titre:(o.type==='revenu'?'Recevoir : ':'Payer : ')+o.libelle+' — '+eur(o.montant), sous:opBiensLabel(o), icon:o.type==='revenu'?'in':'euro', tone:'o'});
   }
   const prevYM=ymAdd(CUR_YM,-1);
+  for(const l of S.prets){ for(const d of loanDueList(l,2,0)){ if(d.due&&!d.ok) items.push({kind:'loan', id:l.id, ym:d.ym, date:d.date, titre:`Vérifier le prélèvement : ${l.nom} — ${eur(d.montant)}`, sous:`${l.banque||'Banque'} · échéance de ${MOIS_L[Number(d.ym.slice(5))-1]}`, icon:'bank', tone:'o'}); } }
   for(const o of S.operations.filter(o=>o.type==='revenu'&&o.categorie==='Loyer'&&o.statut==='paye'&&!o.quittanceId&&o.repart.mode!=='global'&&o.date.slice(0,7)>=prevYM)){
     items.push({kind:'quit', id:o.id, date:TODAY, titre:`Faire la quittance : ${o.libelle}`, sous:opBiensLabel(o), icon:'receipt', tone:''});
   }
@@ -844,7 +903,7 @@ function todoItems(){
 }
 function watchItems(){
   const items=[];
-  for(const l of S.prets){ const d=nextLoanDate(l); if(days(d)<=20 && loanActive(l,d.slice(0,7))) items.push({date:d, titre:`Prélèvement ${l.nom.toLowerCase()} — ${eur(l.mensualite)}`, sous:l.banque, icon:'bank', href:'#prets'}); }
+  for(const l of S.prets){ const d=nextLoanDate(l); if(days(d)<=20 && loanActive(l,d.slice(0,7))) items.push({date:d, titre:`Prélèvement ${l.nom.toLowerCase()} — ${eur(loanPayment(l,d.slice(0,7)))}`, sous:l.banque, icon:'bank', href:'#prets'}); }
   for(const b of S.biens){ if(b.finBail && days(b.finBail)<=365 && days(b.finBail)>=0) items.push({date:b.finBail, titre:`Fin du bail : ${b.nom}`, sous:b.locataire, icon:'key', href:'#bien-'+b.id}); }
   for(const t of S.taches.filter(t=>!t.fait&&t.type==='decision')) items.push({date:t.echeance, titre:t.titre, sous:'Décision à prendre', icon:'idea', href:t.bienId?'#bien-'+t.bienId:'#a-faire', tab:'avenir'});
   for(const b of S.biens){ if(b.caution && !b.cautionRestituee && b.statut!=='loue') items.push({date:TODAY, titre:`Restituer la caution : ${b.nom} — ${eur(b.caution)}`, sous:'Dans le mois suivant la remise des clés (deux mois si réserves à l\'état des lieux)', icon:'key', href:'#bien-'+b.id}); }
@@ -952,14 +1011,15 @@ function vAccueil(){
   const dateLong=d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   return `
   <div class="head"><div><h1>Bonjour !</h1><p class="sub">${dateLong.charAt(0).toUpperCase()+dateLong.slice(1)} · <a href="#biens" class="sub-link">${S.biens.length} biens, ${loues.length} loyers actifs</a></p></div>
-    <div class="head-actions"><button class="btn btn-p" data-a="add-menu">${ic('plus')}Ajouter</button></div></div>
+    <div class="head-actions"><button class="btn btn-s toggle ${UI.homeYear?'on':''}" data-a="home-year" aria-pressed="${UI.homeYear}"><span class="sw" aria-hidden="true"><i></i></span>Vue annuelle</button><button class="btn btn-p" data-a="add-menu">${ic('plus')}Ajouter</button></div></div>
   ${exampleNote()}
   <section class="kpis" aria-label="Ce mois-ci">
-    ${kpi('in','',`Reçu en ${MOIS_L[d.getMonth()]}`, eurBig(sum(S.operations.filter(o=>o.type==='revenu'&&o.statut==='paye'&&o.date.slice(0,7)===CUR_YM),o=>o.montant)), `${recus} loyer${recus>1?'s':''} reçu${recus>1?'s':''} sur ${loyersM.length} · ${eur(t.rev)} attendus`, `href="#finances" data-a="go-fin" data-tab="revenus" data-year="${CUR_YM.slice(0,4)}" data-month="${CUR_YM.slice(5)}"`)}
+    ${kpi('in','',`Reçu en ${MOIS_L[d.getMonth()]}`, eurBig(sum(S.operations.filter(o=>o.type==='revenu'&&!isApport(o)&&o.statut==='paye'&&o.date.slice(0,7)===CUR_YM),o=>o.montant)), `${recus} loyer${recus>1?'s':''} reçu${recus>1?'s':''} sur ${loyersM.length} · ${eur(t.rev)} attendus`, `href="#finances" data-a="go-fin" data-tab="revenus" data-year="${CUR_YM.slice(0,4)}" data-month="${CUR_YM.slice(5)}"`)}
     ${kpi('out','o','Dépenses du mois', eurBig(t.dep), depAPayer?`dont ${eur(depAPayer)} à payer`:'Tout est réglé', `href="#finances" data-a="go-fin" data-tab="depenses" data-year="${CUR_YM.slice(0,4)}" data-month="${CUR_YM.slice(5)}"`)}
     ${kpi('bank','n','Crédits du mois', eurBig(t.cred), `${S.prets.filter(l=>loanActive(l,CUR_YM)).length} prêts en cours`, `href="#prets"`)}
     ${kpi('scale',t.net<0?'r':'','Résultat du mois', `<span class="${t.net<0?'neg':'pos'}">${eurBig(t.net,true)}</span>`, t.net<0?'Plus de sorties que d\'entrées':'Le mois est positif', `href="#finances" data-a="go-fin" data-tab="global" data-year="${CUR_YM.slice(0,4)}" data-month="${CUR_YM.slice(5)}"`)}
   </section>
+  ${UI.homeYear?yearKpis():''}
   <div class="dash">
     <div class="col">
       <section class="card"><div class="card-h"><h2>Mes biens</h2><a class="link" href="#biens">Voir les biens ${ic('arrow')}</a></div>
@@ -979,12 +1039,31 @@ function vAccueil(){
     </div>
   </div>`;
 }
+function yearKpis(){
+  const Y=CUR_YM.slice(0,4); const months=Array.from({length:12},(_,i)=>`${Y}-${pad(i+1)}`);
+  const inY=o=>o.date.slice(0,4)===Y;
+  const recu=sum(S.operations.filter(o=>o.type==='revenu'&&!isApport(o)&&o.statut==='paye'&&inY(o)),o=>o.montant);
+  const attendu=sum(S.operations.filter(o=>o.type==='revenu'&&!isApport(o)&&o.statut!=='prevu'&&inY(o)),o=>o.montant);
+  const dep=sum(S.operations.filter(o=>o.type==='depense'&&o.statut!=='prevu'&&inY(o)),o=>o.montant);
+  const depAp=sum(S.operations.filter(o=>o.type==='depense'&&o.statut==='a_payer'&&inY(o)),o=>o.montant);
+  const cred=sum(months.filter(ym=>ym<=CUR_YM),credits); const credAn=sum(months,credits);
+  const apports=sum(S.operations.filter(o=>isApport(o)&&o.statut!=='prevu'&&inY(o)),o=>o.montant);
+  const net=recu-dep-cred;
+  const go=t=>`href="#finances" data-a="go-fin" data-tab="${t}" data-year="${Y}" data-month="all"`;
+  return `<div class="year-h"><h2>Année ${Y}</h2><span class="small muted">du 1er janvier à aujourd'hui</span></div>
+  <section class="kpis" aria-label="Année ${Y}">
+    ${kpi('in','',`Reçu en ${Y}`, eurBig(recu), `${eur(attendu)} de revenus attendus${apports?` · ${eur(apports)} d'apports`:''}`, go('revenus'))}
+    ${kpi('out','o',`Dépenses ${Y}`, eurBig(dep), depAp?`dont ${eur(depAp)} à payer`:'tout est réglé', go('depenses'))}
+    ${kpi('bank','n',`Crédits ${Y}`, eurBig(cred), `${eur(credAn)} sur l'année entière`, 'href="#prets"')}
+    ${kpi('scale',net<0?'r':'',`Résultat ${Y}`, `<span class="${net<0?'neg':'pos'}">${eurBig(net,true)}</span>`, 'reçu − dépenses − crédits', go('global'))}
+  </section>`;
+}
 function kpi(i,cls,lbl,val,sub,link){ if(link) return `<a class="kpi kpi-link" ${link}><span class="ic ${cls}">${ic(i)}</span><div style="min-width:0"><div class="lbl">${lbl}</div><div class="big">${val}</div><div class="s">${sub}</div></div><span class="kpi-go" aria-hidden="true">${ic('arrow')}</span></a>`; return `<div class="kpi"><span class="ic ${cls}">${ic(i)}</span><div style="min-width:0"><div class="lbl">${lbl}</div><div class="big">${val}</div><div class="s">${sub}</div></div></div>`; }
 function bImg(b){ return b.photo ? `<img ${srcAttr(b.photo)} alt="">` : illu(b.type); }
 function todoLi(it){
   const [txt,cl]=rel(it.date);
-  const act = it.kind==='quit' ? `<button class="btn btn-s btn-sm" data-a="quit" data-id="${it.id}">Quittance</button>` : it.kind==='op' ? `<button class="btn btn-s btn-sm" data-a="pay" data-id="${it.id}">${it.icon==='in'?'Reçu':'Payé'}</button>` : `<button class="check" data-a="toggle-task" data-id="${it.id}" aria-label="Marquer comme fait"></button>`;
-  return `<div class="li">${it.kind==='tache'?act:`<span class="ic ${it.tone}">${ic(it.icon)}</span>`}<span class="tx" ${it.kind==='tache'?`data-a="edit-task" data-id="${it.id}" style="cursor:pointer"`:`data-a="edit-op" data-id="${it.id}" style="cursor:pointer"`}><b>${esc(it.titre)}</b><span>${esc(it.sous)}</span></span><span class="when ${cl}">${it.date.startsWith('2999')||it.kind==='quit'?'':txt}</span>${it.kind!=='tache'?act:''}</div>`;
+  const act = it.kind==='loan' ? `<button class="btn btn-s btn-sm" data-a="loan-ok" data-id="${it.id}" data-ym="${it.ym}">Débité</button>` : it.kind==='quit' ? `<button class="btn btn-s btn-sm" data-a="quit" data-id="${it.id}">Quittance</button>` : it.kind==='op' ? `<button class="btn btn-s btn-sm" data-a="pay" data-id="${it.id}">${it.icon==='in'?'Reçu':'Payé'}</button>` : `<button class="check" data-a="toggle-task" data-id="${it.id}" aria-label="Marquer comme fait"></button>`;
+  return `<div class="li">${it.kind==='tache'?act:`<span class="ic ${it.tone}">${ic(it.icon)}</span>`}<span class="tx" ${it.kind==='tache'?`data-a="edit-task" data-id="${it.id}" style="cursor:pointer"`:it.kind==='loan'?'':`data-a="edit-op" data-id="${it.id}" style="cursor:pointer"`}><b>${esc(it.titre)}</b><span>${esc(it.sous)}</span></span><span class="when ${cl}">${it.date.startsWith('2999')||it.kind==='quit'||it.kind==='loan'?'':txt}</span>${it.kind!=='tache'?act:''}</div>`;
 }
 
 function vBiens(){
@@ -1041,7 +1120,7 @@ function vBien(id){
         if(!o) return `<div class="month"><b>${MOIS[i]}</b><span class="muted">${ym>CUR_YM?'À venir':'—'}</span></div>`;
         if(o.statut==='paye') return `<button class="month ok" data-a="quit" data-id="${o.id}" title="${o.quittanceId?'Voir la quittance':'Faire la quittance'}"><b>${MOIS[i]}</b><span>${ic('check').replace('<svg','<svg width="12" height="12"')} Reçu</span><span class="mq ${o.quittanceId?'':'muted'}">${o.quittanceId?'Quittance ✓':'+ quittance'}</span></button>`;
         const late=days(o.date)<0; return `<button class="month ${late?'late':'warn'}" data-a="pay" data-id="${o.id}"><b>${MOIS[i]}</b><span>${late?'En retard':'À recevoir'}</span></button>`;}).join('')}</div></div></div>
-      ${(()=>{ const qs=S.quittances.filter(x=>x.bienId===id).sort((a,b)=>b.periode.localeCompare(a.periode)); return `<section class="card"><div class="card-h"><h2>Quittances émises</h2><span class="small muted">${qs.length} quittance${qs.length>1?'s':''}</span></div>${qs.length?`<div class="list">${qs.map(x=>{const [qy,qm]=x.periode.split('-').map(Number);return `<div class="li"><span class="ic">${ic('receipt')}</span><span class="tx" data-a="view-quittance" data-id="${x.id}" style="cursor:pointer"><b>${MOIS_L[qm-1].charAt(0).toUpperCase()+MOIS_L[qm-1].slice(1)} ${qy} · ${esc(x.locataire)}</b><span>N° ${esc(x.numero)} · ${eur(x.total,true)} reçus le ${dFR(x.datePaiement)}</span></span><button class="btn btn-s btn-sm" data-a="view-quittance" data-id="${x.id}">Voir</button></div>`;}).join('')}</div>`:`<div class="empty">${ic('receipt')}<span>Aucune quittance pour l'instant. Touchez un mois « Reçu » ci-dessus pour en faire une.</span></div>`}</section>`; })()}`;
+      ${(()=>{ const qs=S.quittances.filter(x=>x.bienId===id).sort((a,b)=>b.periode.localeCompare(a.periode)); return `<section class="card"><div class="card-h"><h2>Quittances émises</h2><div class="filters"><span class="small muted">${qs.length} quittance${qs.length>1?'s':''}</span>${qs.length?`<button class="btn btn-s btn-sm" data-a="bien-q-pdf" data-id="${id}">${ic('file')}Tout exporter en PDF</button>`:''}</div></div>${qs.length?`<div class="list">${qs.map(x=>{const [qy,qm]=x.periode.split('-').map(Number);return `<div class="li"><span class="ic">${ic('receipt')}</span><span class="tx" data-a="view-quittance" data-id="${x.id}" style="cursor:pointer"><b>${MOIS_L[qm-1].charAt(0).toUpperCase()+MOIS_L[qm-1].slice(1)} ${qy} · ${esc(x.locataire)}</b><span>N° ${esc(x.numero)} · ${eur(x.total,true)} reçus le ${dFR(x.datePaiement)}</span></span><button class="btn btn-s btn-sm" data-a="view-quittance" data-id="${x.id}">Voir</button></div>`;}).join('')}</div>`:`<div class="empty">${ic('receipt')}<span>Aucune quittance pour l'instant. Touchez un mois « Reçu » ci-dessus pour en faire une.</span></div>`}</section>`; })()}`;
     }
   } else if(UI.bienTab==='travaux'){
     body=projs.length?`<div class="biens">${projs.map(projCard).join('')}</div>`:`<div class="card"><div class="empty">${ic('tools')}<span>Aucun projet de travaux pour ce bien.</span><button class="btn btn-s" data-a="new-projet" data-bien="${id}">${ic('plus')}Nouveau projet</button></div></div>`;
@@ -1086,7 +1165,8 @@ function vFinances(){
   const year=UI.finYear||CUR_YM.slice(0,4); const m=UI.finMonth; const bId=UI.finBien;
   let ops=periodOps(year,m,bId);
   const done=ops.filter(o=>o.statut!=='prevu');
-  const rev=sum(done.filter(o=>o.type==='revenu'),o=>partFor(o,bId));
+  const rev=sum(done.filter(o=>o.type==='revenu'&&!isApport(o)),o=>partFor(o,bId));
+  const apportTot=sum(done.filter(isApport),o=>partFor(o,bId));
   const dep=sum(done.filter(o=>o.type==='depense'),o=>partFor(o,bId));
   const months = m==='all' ? Array.from({length:12},(_,i)=>`${year}-${pad(i+1)}`).filter(ym=>ym<=CUR_YM) : [`${year}-${m}`];
   const cred = bId==='all' ? sum(months, credits) : 0;
@@ -1099,7 +1179,7 @@ function vFinances(){
   if(UI.finCat) ops=ops.filter(o=>o.categorie===UI.finCat);
   const periodLbl = m==='all' ? `en ${year}` : `en ${MOIS_L[Number(m)-1]} ${year}`;
   return `<div class="head"><div><h1>Finances</h1><p class="sub">Revenus, dépenses et prêts ${periodLbl}${bId!=='all'?' · '+esc(bienNom(bId)):''}</p></div>
-    <div class="head-actions"><button class="btn btn-s" data-a="new-op" data-type="revenu">${ic('in')}Revenu</button><button class="btn btn-p" data-a="new-op" data-type="depense">${ic('plus')}Ajouter une dépense</button></div></div>
+    <div class="head-actions"><button class="btn btn-p" data-a="new-op" data-type="revenu">${ic('plus')}Ajouter un revenu</button><button class="btn btn-p" data-a="new-op" data-type="depense">${ic('plus')}Ajouter une dépense</button></div></div>
   <div class="filters">
     <label class="sr" for="f-year" hidden>Année</label><select class="sel" id="f-year" data-ch="finYear" aria-label="Année">${years.map(y=>`<option ${y===year?'selected':''}>${y}</option>`).join('')}</select>
     <select class="sel" id="f-month" data-ch="finMonth" aria-label="Période"><option value="all">Toute l'année</option>${MOIS_L.map((x,i)=>`<option value="${pad(i+1)}" ${m===pad(i+1)?'selected':''}>${x.charAt(0).toUpperCase()+x.slice(1)}</option>`).join('')}</select>
@@ -1113,6 +1193,7 @@ function vFinances(){
     ${kpi('scale',net<0?'r':'','Résultat net', `<span class="${net<0?'neg':'pos'}">${eurBig(net,true)}</span>`, net<0?'les sorties dépassent les entrées':'entrées − sorties')}
   </section>
   ${m==='all'?`<section class="card"><div class="card-h"><h2>Évolution mensuelle ${year}</h2></div>${monthChart(year,bId)}</section>`:''}
+  ${apportsCard(year, bId)}
   <div class="grid g2">
     <section class="card"><div class="card-h"><h2>Dépenses par catégorie</h2></div>${donut(byCat,{year,month:m,bien:bId})}</section>
     <section class="card"><div class="card-h"><h2>Dépenses par bien</h2><span class="small muted">répartitions appliquées</span></div>
@@ -1121,6 +1202,16 @@ function vFinances(){
   <section class="card"><div class="card-h"><div class="tabs" style="border:0">${[['global','Toutes'],['revenus','Revenus'],['depenses','Dépenses']].map(([k,l])=>`<button class="tab ${UI.finTab===k?'on':''}" data-a="fin-tab" data-tab="${k}">${l}</button>`).join('')}</div><span class="small muted">${UI.finCat?`<button class="pill on" data-a="fin-cat-clear" aria-label="Retirer le filtre">${esc(UI.finCat)} ✕</button> `:''}${ops.length} opération${ops.length>1?'s':''}</span></div>${opRows(ops,bId)}</section>`;
 }
 
+function apportsCard(year, bId){
+  const ops=S.operations.filter(o=>isApport(o)&&o.date.slice(0,4)===String(year)&&o.statut!=='prevu'&&(bId==='all'||parts(o).some(p=>p.id===bId)));
+  const byM=Array.from({length:12},(_,i)=>sum(ops.filter(o=>o.date.slice(5,7)===pad(i+1)),o=>partFor(o,bId)));
+  const tot=sum(byM); const nM=byM.filter(v=>v>0).length; const mx=Math.max(...byM,1);
+  return `<section class="card"><div class="card-h"><div><h2>Mes apports ${year}</h2><p class="small muted">L'argent que vous versez vous-même sur le compte des biens. Il n'est pas compté comme un revenu.</p></div><button class="btn btn-p btn-sm" data-a="new-op" data-type="revenu" data-cat="${APPORT}">${ic('plus')}Ajouter un apport</button></div>
+    ${tot?`<div class="stat3" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div><span>Total versé</span><b>${eur(tot)}</b></div><div><span>Moyenne par mois versé</span><b>${eur(nM?tot/nM:0)}</b></div><div><span>Mois avec un apport</span><b>${nM} / 12</b></div></div>
+    <div class="apm">${byM.map((v,i)=>`<div class="apm-c ${`${year}-${pad(i+1)}`===CUR_YM?'cur':''}" title="${MOIS_L[i]} : ${eur(v)}"><span class="apm-v num">${v?nf0.format(Math.round(v)):''}</span><span class="apm-b"><i style="height:${v?Math.max(6,v/mx*100):0}%"></i></span><span class="apm-m">${MOIS[i].replace('.','')}</span></div>`).join('')}</div>`
+    :`<div class="empty">${ic('euro')}<span>Aucun apport enregistré en ${year}. Chaque fois que vous mettez de l'argent de votre poche, ajoutez-le ici pour suivre ce que vous versez chaque mois.</span></div>`}
+  </section>`;
+}
 function vPrets(){
   return `<div class="head"><div><h1>Mes prêts</h1><p class="sub">${eur(sum(S.prets.filter(l=>loanActive(l,CUR_YM)),l=>l.mensualite))} de mensualités chaque mois</p></div><div class="head-actions"><button class="btn btn-p" data-a="new-pret">${ic('plus')}Ajouter un prêt</button></div></div>
   ${S.prets.map(loanCard).join('')||`<div class="card"><div class="empty">${ic('bank')}<span>Aucun prêt enregistré.</span></div></div>`}
@@ -1148,21 +1239,27 @@ function loanTravRows(l){
   return rows.join('');
 }
 function loanCard(l){
-  const pct=l.montant?(l.montant-l.restant)/l.montant*100:0; const nx=nextLoanDate(l);
+  const restant=loanRestant(l); const pct=l.montant?(l.montant-restant)/l.montant*100:0; const nx=nextLoanDate(l);
+  const dues=loanDueList(l); const pending=dues.filter(d=>d.due&&!d.ok);
   const {immo,travaux}=loanParts(l); const D=loanDebl(l);
   const envTot=sum(Object.values(l.enveloppes||{}),v=>Number(v)||0);
   const ids=loanBienIds(l);
   const ds=(l.deblocages||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));
   return `<section class="card" id="pret-${l.id}"><div class="card-h"><div style="display:flex;gap:12px;align-items:center;min-width:0"><span class="ic" style="width:40px;height:40px;border-radius:10px;background:var(--sauge-pale);display:grid;place-items:center;color:var(--sapin);flex:none">${ic(l.type==='travaux'?'tools':l.type==='global'?'homes':'home')}</span><div style="min-width:0"><h2>${esc(l.nom)}</h2><p class="small muted">${LOAN_TYPES[l.type]||'Prêt'}${l.banque?' · '+esc(l.banque):''}${ids.length?' · '+ids.map(bienNom).map(esc).join(', '):''}</p></div></div>${loanActive(l,CUR_YM)?badge(['En cours','b-ok','dot']):badge(['Terminé','b-res','check'])}</div>
-    <div class="stat3"><div><span>Montant total</span><b>${eur(l.montant)}</b></div><div><span>Mensualité</span><b>${eur(l.mensualite)}</b></div><div><span>Restant dû</span><b>${eur(l.restant)}</b></div><div><span>Taux</span><b>${String(l.taux).replace('.',',')} %</b></div></div>
+    <div class="stat3"><div><span>Montant total</span><b>${eur(l.montant)}</b></div><div><span>Mensualité</span><b>${eur(l.mensualite)}</b></div><div><span>Restant dû (calculé)</span><b>${eur(restant)}</b></div><div><span>Taux</span><b>${String(l.taux).replace('.',',')} %</b></div></div>
     ${l.type==='global'?`<div style="margin-top:16px"><div class="small" style="font-weight:700;margin-bottom:6px">Répartition du prêt</div><div class="stack" role="img" aria-label="Immobilier ${eur(immo)}, travaux ${eur(travaux)}"><i style="width:${l.montant?immo/l.montant*100:0}%;background:var(--profond)"></i><i style="width:${l.montant?travaux/l.montant*100:0}%;background:var(--ocre)"></i></div><div class="legend" style="margin-top:6px"><span><i style="background:var(--profond)"></i>Immobilier ${eur(immo)}</span><span><i style="background:var(--ocre)"></i>Travaux ${eur(travaux)}</span></div></div>`:''}
-    <div style="margin-top:16px"><div class="small" style="font-weight:700;margin-bottom:6px">Remboursement</div><div class="prog">${progress(pct)}<span class="num">${Math.round(pct)} %</span></div><p class="small muted" style="margin-top:6px">${eur(l.montant-l.restant)} remboursés sur ${eur(l.montant)} · de ${dFR(l.debut)} à ${dFR(l.fin)}</p></div>
+    <div style="margin-top:16px"><div class="small" style="font-weight:700;margin-bottom:6px">Remboursement</div><div class="prog">${progress(pct)}<span class="num">${Math.round(pct)} %</span></div><p class="small muted" style="margin-top:6px">${eur(l.montant-restant)} remboursés sur ${eur(l.montant)} · de ${dFR(l.debut)} à ${dFR(l.fin)}</p>
+      <p class="small muted" style="margin-top:2px">Calculé ${l.restantDate?`à partir du restant dû de ${eur(l.restantRef)} en ${dFR(l.restantDate)}`:'depuis le début du prêt'}, puis échéance par échéance. ${Number(l.premiereMensualite)>0?`1re mensualité : ${eur(l.premiereMensualite)}.`:''}</p></div>
+    <div class="loan-trav">
+      <div class="card-h" style="margin:0"><h3>Prélèvements</h3>${pending.length>1?`<button class="btn btn-s btn-sm" data-a="loan-ok-all" data-id="${l.id}">${ic('check')}Tout valider (${pending.length})</button>`:''}</div>
+      <div class="list">${dues.slice().reverse().map(d=>`<div class="li"><span class="ic ${d.ok?'':d.due?'o':''}">${ic(d.ok?'check':d.due?'clock':'cal')}</span><span class="tx"><b>${MOIS_L[Number(d.ym.slice(5))-1].replace(/^./,c=>c.toUpperCase())} ${d.ym.slice(0,4)} · ${eur(d.montant)}</b><span>${d.ok?'Débit validé':d.due?`Prélevé le ${dFR(d.date)} : à vérifier sur le relevé`:`Prévu le ${dFR(d.date)}`}</span></span>${d.ok?`<button class="btn btn-g btn-sm" data-a="loan-ok" data-id="${l.id}" data-ym="${d.ym}" title="Annuler la validation">Débité ✓</button>`:d.due?`<button class="btn btn-p btn-sm" data-a="loan-ok" data-id="${l.id}" data-ym="${d.ym}">Valider le débit</button>`:''}</div>`).join('')||'<p class="small muted">Aucune échéance pour l\'instant.</p>'}</div>
+    </div>
     ${travaux>0?`<div class="loan-trav">
       <div class="card-h" style="margin:0"><h3>Fonds travaux débloqués</h3><button class="btn btn-s btn-sm" data-a="new-debl" data-id="${l.id}">${ic('plus')}Ajouter un déblocage</button></div>
       <div class="prog">${progress(D.tot/travaux*100,'o')}<span class="num">${Math.round(D.tot/travaux*100)} %</span></div>
       <p class="small"><b>${eur(D.tot)}</b> débloqués sur ${eur(travaux)} · <b>${eur(Math.max(0,travaux-D.tot))}</b> restent à débloquer${envTot&&Math.abs(envTot-travaux)>0.5?` <span class="muted">(${eur(envTot)} prévus par logement)</span>`:''}</p>
       ${loanTravRows(l)?`<div class="lt">${loanTravRows(l)}</div>`:`<p class="small muted">Indiquez dans « Mettre à jour » les logements concernés et le montant des travaux prévu pour chacun, puis ajoutez les déblocages au fur et à mesure.</p>`}
-      ${ds.length?`<details class="debl"><summary>Voir les ${ds.length} déblocage${ds.length>1?'s':''}</summary><div class="list">${ds.map(d=>`<div class="li" data-a="edit-debl" data-id="${l.id}" data-d="${d.id}" style="cursor:pointer"><span class="ic o">${ic('out')}</span><span class="tx"><b>${eur(d.montant)} · ${d.bienId?esc(bienNom(d.bienId)):'Non affecté'}</b><span>${dFR(d.date)}${d.note?' · '+esc(d.note):''}</span></span><span class="iconbtn" aria-hidden="true">${ic('edit')}</span></div>`).join('')}</div></details>`:''}
+      ${ds.length?`<details class="debl"><summary>Voir les ${ds.length} déblocage${ds.length>1?'s':''}</summary><div class="list">${ds.map(d=>`<div class="li" data-a="edit-debl" data-id="${l.id}" data-d="${d.id}" style="cursor:pointer"><span class="ic o">${ic('out')}</span><span class="tx"><b>${eur(d.montant)} · ${d.bienId?esc(bienNom(d.bienId)):'Non affecté'}</b><span>${dFR(d.date)}${d.note?' · '+esc(d.note):''}${(d.docs||[]).length?` · ${d.docs.length} justificatif${d.docs.length>1?'s':''}`:''}</span></span><span class="iconbtn" aria-hidden="true">${ic('edit')}</span></div>`).join('')}</div></details>`:''}
     </div>`:''}
     <div class="filters" style="margin-top:14px;justify-content:space-between"><span class="small">Prochaine échéance : <b>${dFR(nx)}</b> · ${eur(l.mensualite)}</span><button class="btn btn-s btn-sm" data-a="edit-pret" data-id="${l.id}">${ic('edit')}Mettre à jour</button></div></section>`;
 }
@@ -1183,13 +1280,19 @@ function deblForm(l, d){
     <div class="row2"><div class="f"><label for="db-m">Montant débloqué</label><div class="in-euro"><input class="in" id="db-m" name="montant" inputmode="decimal" value="${d.montant?String(d.montant).replace('.',','):''}"></div></div>
     <div class="f"><label for="db-d">Date</label><input class="in" type="date" id="db-d" name="date" value="${d.date}"></div></div>
     <div class="f"><label for="db-b">Logement concerné</label><select class="in" id="db-b" name="bienId">${ids.map(id=>`<option value="${id}" ${d.bienId===id?'selected':''}>${esc(bienNom(id))}</option>`).join('')}<option value="" ${!d.bienId?'selected':''}>Non affecté à un logement</option></select></div>
-    <div class="f"><label for="db-n">Note</label><input class="in" id="db-n" name="note" value="${esc(d.note)}" placeholder="Ex. : facture menuiserie, 2e appel de fonds"></div>`, {
+    <div class="f"><label for="db-n">Note</label><input class="in" id="db-n" name="note" value="${esc(d.note)}" placeholder="Ex. : facture menuiserie, 2e appel de fonds"></div>
+    <div class="f"><label for="db-f">Justificatifs</label>${(d.docs||[]).length?`<div class="list" style="margin-bottom:6px">${d.docs.map(x=>`<div class="li">${ic('file')}<span class="tx"><b>${esc(x.nom)}</b></span>${x.url?`<a class="btn btn-s btn-sm" ${hrefAttr(x.url)} target="_blank" rel="noopener">Ouvrir</a>`:''}</div>`).join('')}</div>`:''}<input class="in" type="file" id="db-f" name="files" multiple accept="image/*,application/pdf" style="padding:9px 12px"><span class="hint">Un ou plusieurs fichiers (facture, appel de fonds, avis de la banque). Ils sont aussi classés dans Documents, catégorie « Prêt ».</span></div>`, {
     submit: isNew?'Ajouter':'Enregistrer',
-    onSubmit: f=>{ const m=numv(f,'montant');
+    onSubmit: async f=>{ const m=numv(f,'montant');
       if(!(m>0)) return mErr('Indiquez le montant débloqué.');
       if(!val(f,'date')) return mErr('Indiquez la date du déblocage.');
       if(m>reste+0.005) return mErr(`Ce montant dépasse les fonds travaux encore disponibles (${eur(Math.max(0,reste))}). Vérifiez le montant, ou la part travaux du prêt dans « Mettre à jour ».`);
       const rec=d.id?d:{id:uid('db')}; Object.assign(rec,{montant:Math.round(m*100)/100, date:val(f,'date'), bienId:val(f,'bienId'), note:val(f,'note')});
+      const files=[...(f.elements.files?.files||[])]; rec.docs=rec.docs||[];
+      if(files.length){ const btn=f.querySelector('button[type=submit]'); btn.disabled=true;
+        for(const [i,file] of files.entries()){ btn.textContent=`Envoi ${i+1}/${files.length}…`; const up=await uploadFile(file); const docId=uid('d');
+          rec.docs.push({nom:file.name, url:up.url, docId});
+          S.documents.push({id:docId, nom:`Déblocage ${eur(rec.montant)} – ${file.name.replace(/\.[^.]+$/,'')}`, categorie:'Prêt', bienId:rec.bienId, date:rec.date, taille:file.size, url:up.url, ext:file.name.split('.').pop()}); } }
       if(!d.id){ l.deblocages=l.deblocages||[]; l.deblocages.push(rec); }
       save(); toast(isNew?'Déblocage ajouté':'Déblocage mis à jour'); return true; },
     onDelete: d.id ? ()=>confirmBox(`Supprimer ce déblocage de ${eur(d.montant)} ?`,'Supprimer',()=>{ l.deblocages=l.deblocages.filter(x=>x.id!==d.id); save(); }) : null
@@ -1256,17 +1359,31 @@ function vProjet(id){
 }
 
 function docIcon(d){ const e=(d.ext||'').toLowerCase(); const c=['jpg','jpeg','png','webp','heic'].includes(e)?'i':['doc','docx'].includes(e)?'w':''; return `<span class="doc-ic ${c}">${esc((e||'doc').toUpperCase().slice(0,4))}</span>`; }
-function docList(docs){
+function docList(docs, opts={}){
   if(!docs.length) return `<div class="empty">${ic('file')}<span>Aucun document ici.</span></div>`;
-  return `<div class="list">${docs.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(d=>`<div class="li">${docIcon(d)}<span class="tx" data-a="edit-doc" data-id="${d.id}" style="cursor:pointer"><b>${esc(d.nom)}</b><span>${esc(d.categorie)} · ${d.bienId?esc(bienNom(d.bienId)):'Commun'} · ${dFR(d.date)}${d.taille?' · '+fileSize(d.taille):''}</span></span>${d.quittanceId?`<button class="btn btn-s btn-sm" data-a="view-quittance" data-id="${d.quittanceId}">Voir</button>`:d.url?`<a class="btn btn-s btn-sm" ${hrefAttr(d.url)} target="_blank" rel="noopener">Ouvrir</a>`:`<span class="badge">Exemple, sans fichier</span>`}</div>`).join('')}</div>`;
+  return `<div class="list">${docs.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(d=>`<div class="li">${opts.select&&d.quittanceId?`<button class="check ${UI.qsel.has(d.quittanceId)?'on':''}" data-a="qsel" data-id="${d.quittanceId}" aria-label="Sélectionner cette quittance">${UI.qsel.has(d.quittanceId)?ic('check'):''}</button>`:''}${docIcon(d)}<span class="tx" data-a="edit-doc" data-id="${d.id}" style="cursor:pointer"><b>${esc(d.nom)}</b><span>${esc(d.categorie)} · ${d.bienId?esc(bienNom(d.bienId)):'Commun'} · ${dFR(d.date)}${d.taille?' · '+fileSize(d.taille):''}</span></span>${d.quittanceId?`<button class="btn btn-s btn-sm" data-a="view-quittance" data-id="${d.quittanceId}">Voir</button>`:d.url?`<a class="btn btn-s btn-sm" ${hrefAttr(d.url)} target="_blank" rel="noopener">Ouvrir</a>`:`<span class="badge">Exemple, sans fichier</span>`}</div>`).join('')}</div>`;
+}
+function docFiltered(){
+  const q=UI.docQ.trim().toLowerCase(), f=UI.docBien, c=UI.docCat;
+  return S.documents.filter(d=>(f==='all'||(f==='commun'?!d.bienId:d.bienId===f)) && (!c||d.categorie===c) && (!q||(d.nom+' '+d.categorie).toLowerCase().includes(q)));
+}
+function qselBar(list){
+  const qids=list.filter(d=>d.quittanceId&&S.quittances.some(x=>x.id===d.quittanceId)).map(d=>d.quittanceId);
+  [...UI.qsel].forEach(id=>{ if(!S.quittances.some(x=>x.id===id)) UI.qsel.delete(id); });
+  if(!qids.length && !UI.qsel.size) return '';
+  const allOn=qids.length && qids.every(id=>UI.qsel.has(id));
+  return `<div class="qsel-bar"><span class="small"><b>${UI.qsel.size}</b> quittance${UI.qsel.size>1?'s':''} sélectionnée${UI.qsel.size>1?'s':''}</span>
+    <div class="filters">${qids.length?`<button class="btn btn-s btn-sm" data-a="qsel-all">${allOn?'Tout désélectionner':`Sélectionner les ${qids.length} quittances affichées`}</button>`:''}${UI.qsel.size&&!allOn?`<button class="btn btn-g btn-sm" data-a="qsel-none">Vider</button>`:''}
+    <button class="btn btn-p btn-sm" data-a="qsel-pdf" ${UI.qsel.size?'':'disabled'}>${ic('file')}Exporter en PDF</button></div></div>`;
 }
 function vDocuments(){
-  const q=UI.docQ.trim().toLowerCase(); const f=UI.docBien;
-  const list=S.documents.filter(d=>(f==='all'||(f==='commun'?!d.bienId:d.bienId===f)) && (!q||(d.nom+' '+d.categorie).toLowerCase().includes(q)));
+  const f=UI.docBien; const list=docFiltered(); const cats=[...new Set(S.documents.map(d=>d.categorie))].sort();
   return `<div class="head"><div><h1>Documents</h1><p class="sub">${S.documents.length} documents classés par bien</p></div><div class="head-actions"><button class="btn btn-p" data-a="new-doc">${ic('upload')}Ajouter un document</button></div></div>
   <div class="filters"><div class="pills">${[['all','Tous'],...S.biens.map(b=>[b.id,b.nom]),['commun','Communs']].map(([k,l])=>`<button class="pill ${f===k?'on':''}" data-a="doc-filter" data-f="${k}">${esc(l)}</button>`).join('')}</div>
+  <select class="sel" id="doc-cat" data-ch="docCat" aria-label="Catégorie"><option value="">Toutes les catégories</option>${cats.map(c=>`<option ${UI.docCat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
   <div class="search">${ic('search')}<input class="in" id="doc-q" type="search" placeholder="Rechercher un document" value="${esc(UI.docQ)}" data-in="docQ" aria-label="Rechercher"></div></div>
-  <section class="card" id="doc-list">${docList(list)}</section>`;
+  <div id="qsel-wrap">${qselBar(list)}</div>
+  <section class="card" id="doc-list">${docList(list,{select:true})}</section>`;
 }
 function vAFaire(){
   const items=todoItems();
@@ -1304,7 +1421,7 @@ function vPlus(){
 function fiscYearDefault(){ const y=Number(CUR_YM.slice(0,4)), m=Number(CUR_YM.slice(5)); return String(m>=7?y:y-1); }
 function fiscCalc(Y){
   Y=String(Y); const isCur=Y===CUR_YM.slice(0,4);
-  const revOps=S.operations.filter(o=>o.type==='revenu'&&o.date.slice(0,4)===Y&&o.categorie!=='Charges récupérées');
+  const revOps=S.operations.filter(o=>o.type==='revenu'&&o.date.slice(0,4)===Y&&o.categorie!=='Charges récupérées'&&o.categorie!==APPORT);
   const locIds=[...new Set(revOps.filter(o=>o.categorie==='Loyer').flatMap(o=>parts(o).map(p=>p.id)).filter(id=>id!=='commun'))];
   const encaisse=sum(revOps.filter(o=>o.statut==='paye'),o=>o.montant);
   const attendu=sum(revOps.filter(o=>o.statut!=='prevu'),o=>o.montant);
@@ -1538,12 +1655,87 @@ function quittanceView(id){
   const q=S.quittances.find(x=>x.id===id); if(!q){ toast("Cette quittance n'existe plus."); return; }
   const [y,m]=q.periode.split('-').map(Number);
   openModal(`Quittance de ${MOIS_L[m-1]} ${y}`, `<div class="filters" style="justify-content:space-between"><span class="small muted">${esc(bienNom(q.bienId))} · n° ${esc(q.numero)} · enregistrée dans les documents du bien</span><button type="button" class="btn btn-g btn-sm" data-a="edit-quittance" data-id="${q.id}">${ic('edit')}Modifier</button></div><div class="qt-wrap">${quittanceHTML(q)}</div>`, {
-    submit:'Imprimer ou enregistrer en PDF', wide:true, deleteLabel:'Supprimer', cancelLabel:'Fermer',
-    onSubmit: ()=>{ printQuittance(q); return false; },
+    submit:'Télécharger le PDF', wide:true, deleteLabel:'Supprimer', cancelLabel:'Fermer',
+    extra: {label:'Imprimer', fn:()=>printQuittance(q)},
+    onSubmit: ()=>{ downloadQuittances([q]); return false; },
     onDelete: ()=>confirmBox(`Supprimer la quittance n° ${esc(q.numero)} (${MOIS_L[m-1]} ${y}) ? Elle disparaîtra aussi des documents du bien.`, 'Supprimer', ()=>{
       S.quittances=S.quittances.filter(x=>x.id!==q.id); S.documents=S.documents.filter(d=>d.quittanceId!==q.id);
       S.operations.forEach(o=>{ if(o.quittanceId===q.id) delete o.quittanceId; }); save(); toast('Quittance supprimée'); })
   });
+}
+/* ---------- Quittances : vrais fichiers PDF ---------- */
+const pdfTxt = s => String(s ?? '').replace(/[\u202f\u2009\u2007]/g,' ').replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"');
+const pdfEur = n => pdfTxt(eur(n,true));
+function drawQuittance(doc, q){
+  const L=18, R=192, W=R-L; let y=22;
+  const P=(t,x,yy,o)=>doc.text(pdfTxt(t),x,yy,o);
+  doc.setTextColor(29,35,32); doc.setDrawColor(190,182,166);
+  doc.setFont('helvetica','bold'); doc.setFontSize(18); P('QUITTANCE DE LOYER',105,y,{align:'center'}); y+=6;
+  doc.setFont('helvetica','italic'); doc.setFontSize(9.5); doc.setTextColor(85,85,85); P('Document à remettre gratuitement au locataire sur demande',105,y,{align:'center'}); y+=5;
+  if(q.numero){ doc.setFont('helvetica','normal'); doc.setFontSize(8.5); P('N° '+q.numero,105,y,{align:'center'}); y+=4; }
+  doc.setTextColor(29,35,32); y+=4;
+  // Encadrés bailleur / locataire
+  const bw=(W-6)/2; doc.setFontSize(9.5);
+  const box=(x,title,rows)=>{ let lines=[]; rows.forEach(([lab,val])=>{ const t=doc.splitTextToSize(pdfTxt(lab+' '+(val||'')), bw-8); lines.push({lab, t}); }); return {x,title,lines}; };
+  const b1=box(L,'BAILLEUR',[['Nom et prénom :',q.bailleurNom],['Adresse :',(q.bailleurAdresse||'').replace(/\n/g,', ')]]);
+  const b2=box(L+bw+6,'LOCATAIRE(S)',[['Nom et prénom :',q.locataire],['Adresse du logement loué :',(q.adresse||'').replace(/\n/g,', ')]]);
+  const hOf=b=>8+b.lines.reduce((s,l)=>s+l.t.length*4.4+1.5,0)+2;
+  const bh=Math.max(hOf(b1),hOf(b2));
+  [b1,b2].forEach(b=>{ doc.roundedRect(b.x,y,bw,bh,1.5,1.5); let yy=y+6; doc.setFont('helvetica','bold'); doc.setFontSize(9); P(b.title,b.x+4,yy); yy+=5.5; doc.setFontSize(9.5);
+    b.lines.forEach(l=>{ l.t.forEach((line,i)=>{ if(i===0){ doc.setFont('helvetica','bold'); P(l.lab,b.x+4,yy); const w=doc.getTextWidth(pdfTxt(l.lab+' ')); doc.setFont('helvetica','normal'); P(line.slice(pdfTxt(l.lab+' ').length),b.x+4+w,yy); } else { doc.setFont('helvetica','normal'); P(line,b.x+4,yy); } yy+=4.4; }); yy+=1.5; }); });
+  y+=bh+8;
+  const field=(lab,val)=>{ doc.setFont('helvetica','bold'); P(lab,L,y); const w=doc.getTextWidth(pdfTxt(lab+' ')); doc.setFont('helvetica','normal'); const t=doc.splitTextToSize(pdfTxt(val||''), W-w); t.forEach((line,i)=>{ P(line, i?L:L+w, y); y+=5; }); y+=1; };
+  doc.setFontSize(10);
+  field('Période concernée :', `du ${dSlash(q.debut)} au ${dSlash(q.fin)}`);
+  field('Adresse du logement :', (q.adresse||'').replace(/\n/g,', '));
+  y+=3; doc.setFont('helvetica','bold'); doc.setFontSize(9.5); P('DÉTAIL DES SOMMES REÇUES',L,y); y+=3;
+  // Tableau
+  const c1=W*0.66, rh=8; doc.setFontSize(10);
+  const row=(a,b,opt={})=>{ if(opt.fill){ doc.setFillColor(241,237,228); doc.rect(L,y,W,rh,'F'); } doc.rect(L,y,c1,rh); doc.rect(L+c1,y,W-c1,rh); doc.setFont('helvetica',opt.bold?'bold':'normal'); P(doc.splitTextToSize(pdfTxt(a),c1-6)[0],L+3,y+5.4); P(b,R-3,y+5.4,{align:'right'}); y+=rh; };
+  row('Désignation','Montant (€)',{fill:true,bold:true});
+  row('Loyer hors charges', pdfEur(q.loyer));
+  row('Provisions / forfait de charges', pdfEur(q.charges));
+  row('Autres sommes'+(q.autresLib?` (${q.autresLib})`:' (à préciser, le cas échéant)'), q.autres?pdfEur(q.autres):'—');
+  row('TOTAL EFFECTIVEMENT REÇU', pdfEur(q.total), {fill:true,bold:true});
+  y+=7; doc.setFontSize(10);
+  field('Date de réception du paiement :', dSlash(q.datePaiement));
+  // Mode de paiement avec cases
+  doc.setFont('helvetica','bold'); P('Mode de paiement :',L,y); let x=L+doc.getTextWidth('Mode de paiement : ')+1; doc.setFont('helvetica','normal');
+  MODES_PAIEMENT.forEach(md=>{ doc.rect(x,y-3.2,3.6,3.6); if(q.mode===md){ doc.setLineWidth(.5); doc.line(x+.6,y-2.6,x+3,y-.2); doc.line(x+3,y-2.6,x+.6,y-.2); doc.setLineWidth(.2); } x+=5; let lab=md; if(md==='Autre'&&q.mode==='Autre'&&q.modeAutre) lab+=' : '+q.modeAutre; P(lab,x,y); x+=doc.getTextWidth(pdfTxt(lab))+7; });
+  y+=9;
+  const para=(t,style)=>{ doc.setFont('helvetica',style||'normal'); doc.splitTextToSize(pdfTxt(t),W).forEach(line=>{ P(line,L,y); y+=4.9; }); y+=2.5; };
+  para("Je soussigné(e), bailleur désigné(e) ci-dessus, reconnais avoir reçu du/des locataire(s) la somme indiquée ci-dessus au titre du paiement intégral du loyer et des charges pour la période mentionnée.");
+  doc.setTextColor(85,85,85); para("La présente quittance vaut uniquement pour la période indiquée et sous réserve de l'encaissement effectif du paiement.",'italic'); doc.setTextColor(29,35,32);
+  y+=4; doc.setFont('helvetica','normal'); P('Fait à : '+(q.faitA||''),L,y); P('Signature du bailleur (facultative) :',L+W/2+3,y); y+=5.5; P('Le : '+dSlash(q.faitLe),L,y);
+  doc.setDrawColor(29,35,32); doc.line(L+W/2+3,y+12,R,y+12); doc.setDrawColor(190,182,166);
+  doc.line(L,282,R,282); doc.setFontSize(8); doc.setTextColor(85,85,85); P('Quittance délivrée gratuitement — Article 21 de la loi n° 89-462 du 6 juillet 1989.',105,287,{align:'center'});
+}
+function pdfReady(){ return !!(window.jspdf && window.jspdf.jsPDF); }
+const fileSafe = s => pdfTxt(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w\-]+/g,'_').replace(/_+/g,'_').replace(/^_|_$/g,'');
+function quittancesPDF(list){
+  const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
+  list.forEach((q,i)=>{ if(i) doc.addPage(); drawQuittance(doc,q); });
+  doc.setProperties({title: list.length===1?`Quittance ${list[0].periode} ${list[0].locataire}`:`Quittances (${list.length})`, creator:'Maison & Patrimoine'});
+  return doc;
+}
+async function downloadQuittances(list){
+  list=list.slice().sort((a,b)=>a.periode.localeCompare(b.periode)||String(a.numero).localeCompare(String(b.numero)));
+  if(!list.length) return;
+  if(!pdfReady()){ printQuittance(list[0]); return; }
+  const biens=[...new Set(list.map(q=>q.bienId))];
+  const name = list.length===1 ? `Quittance_${list[0].periode}_${fileSafe(bienNom(list[0].bienId))}.pdf`
+    : `Quittances_${biens.length===1?fileSafe(bienNom(biens[0]))+'_':''}${list[0].periode}_a_${list.at(-1).periode}.pdf`;
+  const blob=quittancesPDF(list).output('blob');
+  const file = (typeof File==='function') ? new File([blob], name, {type:'application/pdf'}) : null;
+  const touch = matchMedia('(pointer:coarse)').matches;
+  if(touch && file && navigator.canShare && navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file], title:name}); return; }
+    catch(e){ if(e && e.name==='AbortError') return; }
+  }
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download=name; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 60000);
+  toast(list.length===1?'PDF de la quittance téléchargé':`PDF de ${list.length} quittances téléchargé`);
 }
 function printQuittance(q){
   if(!SB && window.claude){ toast("L'impression se fait depuis la version en ligne (Vercel) de l'application."); }
@@ -1602,29 +1794,35 @@ function addMenu(){
 function opForm(type, o, preset={}){
   const isNew=!o; const dep=type==='depense';
   o = o || {montant:'', date:TODAY, categorie:preset.cat||(dep?'':'Loyer'), libelle:'', repart:{mode:preset.bien?'un':(dep?'un':'un'), parts:preset.bien?[{id:preset.bien,part:100}]:[]}, fournisseur:'', statut:dep?'paye':'paye', justif:null, note:'', projetId:preset.projet||''};
+  if(isNew && preset.cat===APPORT){ o.libelle='Apport personnel'; o.repart={mode:'global',parts:[]}; o.fournisseur=S.bailleur?.nom||''; }
   if(isNew && preset.projet){ const p=S.projets.find(p=>p.id===preset.projet); if(p){ o.categorie='Travaux'; const n=p.biens.length; o.repart={mode:n>1?'plusieurs':'un',parts:p.biens.map((id,i)=>({id,part:n>1?(i<n-1?Math.floor(100/n):100-Math.floor(100/n)*(n-1)):100}))}; } }
   const cats=dep?CATS_DEP:CATS_REV;
   const fourn=[...new Set(S.operations.map(x=>x.fournisseur).filter(Boolean))];
   const pmap=Object.fromEntries((o.repart.parts||[]).map(p=>[p.id,p.part]));
   const mode=o.repart.mode;
+  const serie = o.serieId ? S.operations.filter(x=>x.serieId===o.serieId) : [];
   const body=`
+  ${isNew&&dep?`<div class="f"><span class="lab">Dépense courante</span><div class="chips presets">${RECUR_PRESETS.map((pr,i)=>`<button type="button" class="chip-btn" data-a="preset" data-i="${i}">${esc(pr.lib)}</button>`).join('')}</div><span class="hint">Touchez un modèle pour pré-remplir le libellé, la catégorie et la fréquence (et le dernier montant payé).</span></div>`:''}
+  ${!isNew&&serie.length>1?`<div class="note">${ic('history')}<div>Cette dépense fait partie d'une série de ${serie.length} échéances (${esc(FREQS[o.freq]||'récurrente').toLowerCase()}). Les modifications ne concernent que celle-ci.</div></div>`:''}
   <div class="row2"><div class="f"><label for="m-montant">Montant</label><div class="in-euro"><input class="in" id="m-montant" name="montant" inputmode="decimal" value="${o.montant!==''?String(o.montant).replace('.',','):''}" placeholder="0" required></div></div>
   <div class="f"><label for="m-date">Date</label><input class="in" type="date" id="m-date" name="date" value="${o.date}" required></div></div>
   <div class="f"><label for="m-lib">Libellé</label><input class="in" id="m-lib" name="libelle" value="${esc(o.libelle)}" placeholder="${dep?'Ex. : Facture plombier':'Ex. : Loyer novembre'}" required></div>
   <div class="f"><span class="lab">Catégorie</span><div class="chips" role="radiogroup">${cats.map(c=>`<label><input type="radio" name="categorie" value="${esc(c)}" ${o.categorie===c?'checked':''}>${esc(c)}</label>`).join('')}</div></div>
   <div class="f"><span class="lab">Bien concerné</span>
-    <div class="seg" role="radiogroup"><label><input type="radio" name="mode" value="un" ${mode==='un'?'checked':''}>Un bien</label><label><input type="radio" name="mode" value="plusieurs" ${mode==='plusieurs'?'checked':''}>Plusieurs biens</label>${dep?`<label><input type="radio" name="mode" value="global" ${mode==='global'?'checked':''}>Tout le patrimoine</label>`:''}</div>
+    <div class="seg" role="radiogroup"><label><input type="radio" name="mode" value="un" ${mode==='un'?'checked':''}>Un bien</label><label><input type="radio" name="mode" value="plusieurs" ${mode==='plusieurs'?'checked':''}>Plusieurs biens</label><label><input type="radio" name="mode" value="global" ${mode==='global'?'checked':''}>Tout le patrimoine</label></div>
     <div id="rep-un" ${mode!=='un'?'hidden':''}><select class="in" name="bienUn" id="m-bien" aria-label="Bien">${S.biens.map(b=>`<option value="${b.id}" ${pmap[b.id]?'selected':''}>${esc(b.nom)}</option>`).join('')}</select></div>
     <div id="rep-plus" class="rep" ${mode!=='plusieurs'?'hidden':''}>
       ${S.biens.map(b=>`<div class="rep-row"><input type="checkbox" id="rp-${b.id}" name="rp" value="${b.id}" ${mode==='plusieurs'&&pmap[b.id]?'checked':''} style="width:18px;height:18px;accent-color:#285548"><label for="rp-${b.id}">${esc(b.nom)}</label><input class="in" type="number" min="0" max="100" step="1" id="rpp-${b.id}" name="rpp-${b.id}" value="${mode==='plusieurs'&&pmap[b.id]?pmap[b.id]:''}" aria-label="Part en % pour ${esc(b.nom)}" placeholder="%"><span class="amt" id="rpa-${b.id}"></span></div>`).join('')}
       <div class="filters" style="justify-content:space-between"><button type="button" class="link" data-a="rep-equal">Répartir à parts égales</button><span class="rep-sum" id="rep-sum"></span></div>
     </div>
-    <p class="hint" id="rep-global" ${mode!=='global'?'hidden':''}>La dépense sera comptée dans « Patrimoine global », sans être attribuée à un bien.</p>
+    <p class="hint" id="rep-global" ${mode!=='global'?'hidden':''}>${dep?'La dépense':'Le montant'} sera compté dans « Patrimoine global », sans être attribué à un bien.</p>
   </div>
   <div class="row2"><div class="f"><label for="m-four">${dep?'Fournisseur ou artisan':'Payé par'}</label><input class="in" id="m-four" name="fournisseur" list="dl-four" value="${esc(o.fournisseur)}" autocomplete="off"><datalist id="dl-four">${fourn.map(f=>`<option value="${esc(f)}">`).join('')}</datalist></div>
   ${dep?`<div class="f"><label for="m-proj">Projet de travaux</label><select class="in" id="m-proj" name="projetId"><option value="">Aucun</option>${S.projets.map(p=>`<option value="${p.id}" ${o.projetId===p.id?'selected':''}>${esc(p.nom)}</option>`).join('')}</select></div>`:'<div></div>'}</div>
   ${dep?`<div class="row2"><div class="f" id="teom-box" ${o.categorie!=='Taxes'?'hidden':''}><label for="m-teom">Dont ordures ménagères (TEOM)</label><div class="in-euro"><input class="in" id="m-teom" name="teom" inputmode="decimal" value="${o.teom?String(o.teom).replace('.',','):''}"></div><span class="hint">Ligne « Taxe d'enlèvement des ordures ménagères » de l'avis. Récupérable sur les locataires.</span></div>
   <div class="f"><label for="m-ded">Impôts : déductible des loyers ?</label><select class="in" id="m-ded" name="deductible"><option value="auto" ${o.deductible==null?'selected':''}>Automatique (selon la catégorie)</option><option value="oui" ${o.deductible===true?'selected':''}>Oui, déductible</option><option value="non" ${o.deductible===false?'selected':''}>Non déductible</option></select><span class="hint">Seule la part des biens loués compte.</span></div></div>`:''}
+  ${isNew?`<div class="row2"><div class="f"><label for="m-freq">Répéter</label><select class="in" id="m-freq" name="freq">${Object.entries(FREQS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><span class="hint">Les prochaines échéances sont créées en « Prévu » et apparaissent dans « À faire » le moment venu.</span></div>
+  <div class="f" id="m-until-box" hidden><label for="m-until">Jusqu'à</label><input class="in" type="month" id="m-until" name="until" value="${ymAdd(TODAY.slice(0,7),11)}"></div></div>`:''}
   <div class="f"><span class="lab">Statut</span><div class="seg" role="radiogroup"><label><input type="radio" name="statut" value="prevu" ${o.statut==='prevu'?'checked':''}>Prévu</label><label><input type="radio" name="statut" value="a_payer" ${o.statut==='a_payer'?'checked':''}>${dep?'À payer':'À recevoir'}</label><label><input type="radio" name="statut" value="paye" ${o.statut==='paye'?'checked':''}>${dep?'Payé':'Reçu'}</label></div></div>
   <div class="f"><label for="m-file">Justificatif</label>${o.justif?`<p class="small">${o.justif.url?`<a ${hrefAttr(o.justif.url)} target="_blank" rel="noopener">${esc(o.justif.nom)}</a>`:esc(o.justif.nom)} · joint</p>`:''}<input class="in" type="file" id="m-file" name="file" accept="image/*,application/pdf" style="padding:9px 12px"><span class="hint">Photo ou PDF de la facture. Il sera aussi classé dans Documents.</span></div>
   <div class="f"><label for="m-note">Note</label><textarea class="in" id="m-note" name="note" rows="2">${esc(o.note)}</textarea></div>`;
@@ -1644,10 +1842,23 @@ function opForm(type, o, preset={}){
       if(dep){ rec.teom = teom>0 ? teom : 0; const dv=val(f,'deductible'); rec.deductible = dv==='oui'?true:dv==='non'?false:null; }
       Object.assign(rec,{type, montant:Math.round(montant*100)/100, date:val(f,'date'), libelle:val(f,'libelle'), categorie:cat, repart:{mode:md,parts:ps}, fournisseur:val(f,'fournisseur'), statut:f.querySelector('input[name=statut]:checked').value, note:val(f,'note'), projetId:dep?val(f,'projetId'):''});
       if(file){ const btn=f.querySelector('button[type=submit]'); btn.disabled=true; btn.textContent='Envoi du fichier…'; const up=await uploadFile(file); rec.justif={nom:file.name,url:up.url}; S.documents.push({id:uid('d'),nom:rec.libelle,categorie:dep?(cat==='Travaux'?'Travaux':cat==='Énergie'?'Énergie':cat==='Taxes'?'Taxes':'Autre'):'Autre',bienId:md==='un'?ps[0].id:'',date:rec.date,taille:file.size,url:up.url,ext:file.name.split('.').pop()}); }
-      if(!o.id) S.operations.push(rec);
-      save(); toast(isNew?(dep?'Dépense ajoutée':'Revenu ajouté'):'Modifications enregistrées'); return true;
+      let nRep=0;
+      if(!o.id){
+        S.operations.push(rec);
+        const fq=f.elements.freq?val(f,'freq'):'non';
+        if(FREQ_STEP[fq]){
+          const until=val(f,'until')||ymAdd(rec.date.slice(0,7),11); rec.serieId=uid('s'); rec.freq=fq;
+          const day=Number(rec.date.slice(8)); let ym=rec.date.slice(0,7);
+          for(let k=0;k<120;k++){ ym=ymAdd(ym,FREQ_STEP[fq]); if(ym>until) break; const [yy,mm]=ym.split('-').map(Number); const last=new Date(yy,mm,0).getDate();
+            S.operations.push(Object.assign(JSON.parse(JSON.stringify(rec)),{id:uid('o'), date:`${ym}-${pad(Math.min(day,last))}`, statut:'prevu', justif:null, quittanceId:undefined})); nRep++; }
+        }
+      }
+      save(); toast(isNew?((dep?'Dépense ajoutée':'Revenu ajouté')+(nRep?` + ${nRep} échéance${nRep>1?'s':''} prévue${nRep>1?'s':''}`:'')):'Modifications enregistrées'); return true;
     },
-    onDelete: o.id ? ()=>confirmBox(`Supprimer « ${esc(o.libelle)} » (${eur(o.montant)}) ? Cette opération disparaîtra des totaux.`, 'Supprimer', ()=>{ S.operations=S.operations.filter(x=>x.id!==o.id); save(); toast('Opération supprimée'); }) : null
+    onDelete: o.id ? ()=>{ const next=serie.filter(x=>x.id!==o.id&&x.date>o.date);
+      if(!next.length) return confirmBox(`Supprimer « ${esc(o.libelle)} » (${eur(o.montant)}) ? Cette opération disparaîtra des totaux.`, 'Supprimer', ()=>{ S.operations=S.operations.filter(x=>x.id!==o.id); save(); toast('Opération supprimée'); });
+      openModal('Supprimer', `<p>« ${esc(o.libelle)} » fait partie d'une série : ${next.length} échéance${next.length>1?'s':''} suivent celle du ${dFR(o.date)}.</p>`, {submit:'Supprimer celle-ci', extra:{label:`Supprimer celle-ci et les ${next.length} suivantes`, fn:()=>{ const ids=new Set([o.id,...next.map(x=>x.id)]); S.operations=S.operations.filter(x=>!ids.has(x.id)); save(); toast(`${ids.size} opérations supprimées`); }}, onSubmit:()=>{ S.operations=S.operations.filter(x=>x.id!==o.id); save(); toast('Opération supprimée'); return true; }});
+      const b=document.querySelector('#mform button[type=submit]'); if(b) b.className='btn btn-d'; } : null
   });
   repUpdate();
 }
@@ -1762,7 +1973,11 @@ function pretForm(l){
       <div class="row2"><div class="f"><label for="l-pi">Part immobilier (achat)</label><div class="in-euro"><input class="in" id="l-pi" name="partImmo" inputmode="decimal" value="${n2(l.partImmo)}"></div></div>
       <div class="f"><span class="lab">Part travaux</span><div class="in" style="display:flex;align-items:center;font-weight:800;background:var(--soft)" id="l-pt">—</div><span class="hint">Calculée : montant total − part immobilier.</span></div></div>
     </div>
-    <div class="row2"><div class="f"><label for="l-r">Restant dû</label><div class="in-euro"><input class="in" id="l-r" name="restant" inputmode="decimal" value="${n2(l.restant)}"></div></div><div class="f"><label for="l-t">Taux (%)</label><input class="in" id="l-t" name="taux" inputmode="decimal" value="${n2(l.taux)}"></div></div>
+    <div class="row2"><div class="f"><label for="l-pm">1re mensualité (si différente)</label><div class="in-euro"><input class="in" id="l-pm" name="premiereMensualite" inputmode="decimal" value="${n2(l.premiereMensualite)}"></div><span class="hint">Montant du tout premier prélèvement, s'il ne vaut pas les suivants.</span></div><div class="f"><label for="l-as">Dont assurance / mois</label><div class="in-euro"><input class="in" id="l-as" name="assurance" inputmode="decimal" value="${n2(l.assurance)}"></div><span class="hint">Facultatif : améliore le calcul du restant dû.</span></div></div>
+    <div class="row2"><div class="f"><label for="l-t">Taux (%)</label><input class="in" id="l-t" name="taux" inputmode="decimal" value="${n2(l.taux)}"></div><div></div></div>
+    <div class="rep"><div class="small"><b>Restant dû connu</b> <span class="muted">(relevé ou tableau d'amortissement de la banque). L'application part de ce montant et le fait baisser toute seule à chaque échéance.</span></div>
+      <div class="row2"><div class="f"><label for="l-r">Restant dû</label><div class="in-euro"><input class="in" id="l-r" name="restantRef" inputmode="decimal" value="${n2(l.restantRef)}"></div></div><div class="f"><label for="l-rd">À la date de</label><input class="in" type="month" id="l-rd" name="restantDate" value="${l.restantDate||''}"></div></div>
+      <span class="hint">Laissez vide pour calculer depuis le début du prêt. Restant dû calculé aujourd'hui : <b>${l.id?eur(loanRestant(l)):'—'}</b>.</span></div>
     <div class="row2"><div class="f"><label for="l-d">Début</label><input class="in" type="month" id="l-d" name="debut" value="${l.debut}"></div><div class="f"><label for="l-f">Fin prévue</label><input class="in" type="month" id="l-f" name="fin" value="${l.fin}"></div></div>
     <div class="row2"><div class="f"><label for="l-j">Prélevé le (jour)</label><input class="in" type="number" min="1" max="28" id="l-j" name="jour" value="${l.jour||5}"></div><div></div></div>
     <div class="f"><span class="lab">Logements financés par ce prêt</span><div class="chips">${S.biens.map(b=>`<label><input type="checkbox" name="lb" id="lb-${b.id}" value="${b.id}" ${lb.includes(b.id)?'checked':''}>${esc(b.nom)}</label>`).join('')}</div></div>
@@ -1771,10 +1986,12 @@ function pretForm(l){
       ${S.biens.map(b=>`<div class="q-row" id="envrow-${b.id}" ${lb.includes(b.id)?'':'hidden'}><label for="env-${b.id}">${esc(b.nom)}</label><div class="in-euro"><input class="in" id="env-${b.id}" name="env-${b.id}" inputmode="decimal" value="${n2(env[b.id])}"></div></div>`).join('')}
       <p class="hint" id="l-env-empty">Cochez ci-dessus les logements concernés.</p>
     </div>`, {
-    onSubmit: f=>{ const m=numv(f,'montant'), me=numv(f,'mensualite'), r=numv(f,'restant'); const type=f.querySelector('input[name=ltype]:checked')?.value||'immobilier';
+    onSubmit: f=>{ const m=numv(f,'montant'), me=numv(f,'mensualite'), r=numv(f,'restantRef'), rd=val(f,'restantDate'), pm=numv(f,'premiereMensualite'), as=numv(f,'assurance'); const type=f.querySelector('input[name=ltype]:checked')?.value||'immobilier';
       if(!val(f,'nom')) return mErr('Donnez un nom au prêt.');
       if(!(m>0)||!(me>0)) return mErr('Le montant total et la mensualité sont nécessaires.');
       if(!val(f,'debut')||!val(f,'fin')) return mErr('Indiquez le mois de début et de fin.');
+      if(!isNaN(r) && !rd) return mErr('Indiquez à quelle date correspond le restant dû saisi (le mois du relevé de la banque).');
+      if(!isNaN(r) && r>m) return mErr('Le restant dû ne peut pas dépasser le montant emprunté.');
       let pi=null;
       if(type==='global'){ pi=numv(f,'partImmo'); if(!(pi>0)||pi>=m) return mErr('Indiquez la part immobilier : elle doit être supérieure à 0 et inférieure au montant total.'); }
       const biens=[...f.querySelectorAll('input[name=lb]:checked')].map(c=>c.value);
@@ -1784,8 +2001,8 @@ function pretForm(l){
       if(type!=='immobilier' && envTot>travaux+0.5) return mErr(`Les travaux prévus par logement (${eur(envTot)}) dépassent la part travaux du prêt (${eur(travaux)}).`);
       const deb=loanDebl(l).tot; if(type!=='immobilier' && deb>travaux+0.5) return mErr(`${eur(deb)} ont déjà été débloqués : la part travaux ne peut pas être inférieure.`);
       const rec=l.id?l:{id:uid('l'),deblocages:[]};
-      Object.assign(rec,{nom:val(f,'nom'),banque:val(f,'banque'),type,montant:m,partImmo:type==='global'?pi:null,mensualite:me,restant:isNaN(r)?m:r,taux:numv(f,'taux')||0,debut:val(f,'debut'),fin:val(f,'fin'),jour:Number(val(f,'jour'))||5,biens,enveloppes:envs});
-      delete rec.utilise; delete rec.partTravaux;
+      Object.assign(rec,{nom:val(f,'nom'),banque:val(f,'banque'),type,montant:m,partImmo:type==='global'?pi:null,mensualite:me,premiereMensualite:pm>0?pm:null,assurance:as>0?as:null,restantRef:isNaN(r)?null:r,restantDate:isNaN(r)?'':rd,taux:numv(f,'taux')||0,debut:val(f,'debut'),fin:val(f,'fin'),jour:Number(val(f,'jour'))||5,biens,enveloppes:envs});
+      delete rec.utilise; delete rec.partTravaux; delete rec.restant; if(!rec.debits) rec.debits={};
       if(!l.id) S.prets.push(rec); save(); toast('Prêt enregistré'); return true; },
     onDelete: l.id ? ()=>confirmBox(`Supprimer le prêt « ${esc(l.nom)} » ? Ses mensualités et ses déblocages ne seront plus comptés.`,'Supprimer',()=>{ S.prets=S.prets.filter(x=>x.id!==l.id); save(); }) : null
   });
@@ -1848,6 +2065,12 @@ document.addEventListener('click', e=>{
       if(o.type==='revenu'&&o.categorie==='Loyer'&&o.repart.mode!=='global'&&o.statut!=='paye'){ quittanceForm(o, null, {receive:true}); break; }
       o.statut='paye'; if(o.type==='revenu'&&o.date>TODAY) o.date=TODAY; save(); render(); toast(o.type==='revenu'?'Revenu marqué comme reçu':'Marqué comme payé'); break; }
     case 'rep-equal': repEqual(); break;
+    case 'preset': { const pr=RECUR_PRESETS[Number(a.dataset.i)]; const f=document.getElementById('mform'); if(!pr||!f) break;
+      f.elements.libelle.value=pr.lib; const r=f.querySelector(`input[name=categorie][value="${pr.cat}"]`); if(r){ r.checked=true; r.dispatchEvent(new Event('change',{bubbles:true})); }
+      if(f.elements.freq){ f.elements.freq.value=pr.freq; f.elements.freq.dispatchEvent(new Event('change',{bubbles:true})); }
+      const last=S.operations.filter(x=>x.type==='depense'&&(x.libelle.toLowerCase()===pr.lib.toLowerCase()||(pr.m&&pr.m.test(x.libelle)))).sort((x,y)=>y.date.localeCompare(x.date))[0];
+      if(last){ f.elements.montant.value=String(last.montant).replace('.',','); if(last.fournisseur) f.elements.fournisseur.value=last.fournisseur; }
+      f.querySelectorAll('.chip-btn').forEach(x=>x.classList.toggle('on',x===a)); repUpdate(); break; }
     case 'new-bien': closeModal(); bienForm(); break;
     case 'edit-bien': bienForm(bien(id)); break;
     case 'bien-tab': UI.bienTab=a.dataset.tab; render(); break;
@@ -1868,9 +2091,17 @@ document.addEventListener('click', e=>{
     case 'edit-quittance': { const qq=S.quittances.find(x=>x.id===id); closeModal(); if(qq) quittanceForm(S.operations.find(o=>o.id===qq.opId)||null, qq); break; }
     case 'bailleur': bailleurForm(); break;
     case 'doc-filter': UI.docBien=a.dataset.f; render(); break;
+    case 'qsel': { const id2=a.dataset.id; UI.qsel.has(id2)?UI.qsel.delete(id2):UI.qsel.add(id2); const list=docFiltered(); document.getElementById('doc-list').innerHTML=docList(list,{select:true}); document.getElementById('qsel-wrap').innerHTML=qselBar(list); break; }
+    case 'qsel-all': { const qids=docFiltered().filter(d=>d.quittanceId).map(d=>d.quittanceId); const allOn=qids.every(x=>UI.qsel.has(x)); qids.forEach(x=>allOn?UI.qsel.delete(x):UI.qsel.add(x)); render(); break; }
+    case 'qsel-none': UI.qsel.clear(); render(); break;
+    case 'qsel-pdf': downloadQuittances(S.quittances.filter(x=>UI.qsel.has(x.id))); break;
+    case 'bien-q-pdf': downloadQuittances(S.quittances.filter(x=>x.bienId===id)); break;
     case 'fin-tab': UI.finTab=a.dataset.tab; render(); break;
     case 'fin-cat-clear': UI.finCat=''; render(); break;
+    case 'home-year': UI.homeYear=!UI.homeYear; try{ localStorage.setItem('mp-home-year', UI.homeYear?'1':'0'); }catch(e){} render(); break;
     case 'new-debl': deblForm(S.prets.find(l=>l.id===id)); break;
+    case 'loan-ok': { const l=S.prets.find(l=>l.id===id); if(!l) break; l.debits=l.debits||{}; const ym=a.dataset.ym; if(l.debits[ym]){ delete l.debits[ym]; toast('Validation annulée'); } else { l.debits[ym]=TODAY; toast('Prélèvement validé'); } save(); render(); break; }
+    case 'loan-ok-all': { const l=S.prets.find(l=>l.id===id); if(!l) break; l.debits=l.debits||{}; let n=0; loanDueList(l,24,0).forEach(d=>{ if(d.due&&!d.ok){ l.debits[d.ym]=TODAY; n++; } }); save(); render(); toast(`${n} prélèvement${n>1?'s':''} validé${n>1?'s':''}`); break; }
     case 'edit-debl': { const l=S.prets.find(l=>l.id===id); const d=l&&(l.deblocages||[]).find(x=>x.id===a.dataset.d); if(d) deblForm(l,d); break; }
     case 'new-pret': pretForm(); break;
     case 'edit-pret': pretForm(S.prets.find(l=>l.id===id)); break;
@@ -1907,13 +2138,14 @@ document.addEventListener('change', async e=>{
   if(t.closest('#mform')){
     if(t.name==='statut' && t.closest('#mform').elements.locataire!==undefined){ const box=document.getElementById('b-loc'); if(box) box.hidden=t.value!=='loue'; }
     if(t.name==='ltype'||t.name==='lb') pretTypeToggle();
+    if(t.name==='freq'){ const ub=document.getElementById('m-until-box'); if(ub) ub.hidden=!FREQ_STEP[t.value]; if(t.value==='an'){ const u=document.getElementById('m-until'); if(u) u.value=ymAdd(TODAY.slice(0,7),35); } }
     if(t.name==='categorie'){ const tb=document.getElementById('teom-box'); if(tb) tb.hidden=t.value!=='Taxes'; }
     if(t.name==='mode' || t.name==='rp'){ if(t.name==='rp' && t.checked){ const f=t.closest('form'); if(!f.elements['rpp-'+t.value].value) setTimeout(repEqual,0);} repUpdate(); }
   }
 });
 document.addEventListener('input', e=>{
   const t=e.target;
-  if(t.dataset.in==='docQ'){ UI.docQ=t.value; const q=t.value.trim().toLowerCase(); const f=UI.docBien; const list=S.documents.filter(d=>(f==='all'||(f==='commun'?!d.bienId:d.bienId===f))&&(!q||(d.nom+' '+d.categorie).toLowerCase().includes(q))); document.getElementById('doc-list').innerHTML=docList(list); return; }
+  if(t.dataset.in==='docQ'){ UI.docQ=t.value; const list=docFiltered(); document.getElementById('doc-list').innerHTML=docList(list,{select:true}); const w=document.getElementById('qsel-wrap'); if(w) w.innerHTML=qselBar(list); return; }
   if(t.id==='l-m'||t.id==='l-pi'){ pretPartUpdate(); return; }
   if(t.dataset.in==='progression'){ const v=document.getElementById('progv'); if(v) v.textContent=t.value+' %'; return; }
   if(t.closest('#mform') && (t.name==='montant' || t.name.startsWith('rpp-'))) repUpdate();
